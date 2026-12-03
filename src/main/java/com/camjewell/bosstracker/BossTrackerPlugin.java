@@ -26,6 +26,7 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.NPC;
+import net.runelite.api.Player;
 import net.runelite.api.TileItem;
 import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.ChatMessage;
@@ -52,6 +53,7 @@ import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.infobox.InfoBoxManager;
 import net.runelite.client.util.ImageUtil;
+import net.runelite.client.util.Text;
 import net.runelite.http.api.loottracker.LootRecordType;
 
 @Slf4j
@@ -146,10 +148,11 @@ public class BossTrackerPlugin extends Plugin
 		lookupManager.setAsyncExecutor(executor);
 		unrecognisedCapture.setAsyncExecutor(executor);
 
-		chatCommandManager.registerCommandAsync("!Info", this::infoCommand);
-		chatCommandManager.registerCommandAsync("!End", this::endCommand);
-		chatCommandManager.registerCommandAsync("!Pause", this::pauseCommand);
-		chatCommandManager.registerCommandAsync("!Resume", this::resumeCommand);
+		// On the client thread, like every other change to the session
+		chatCommandManager.registerCommand("!Info", this::infoCommand);
+		chatCommandManager.registerCommand("!End", this::endCommand);
+		chatCommandManager.registerCommand("!Pause", this::pauseCommand);
+		chatCommandManager.registerCommand("!Resume", this::resumeCommand);
 
 		icon = ImageUtil.loadImageResource(getClass(), "icon.png");
 		navButton = NavigationButton.builder()
@@ -370,27 +373,55 @@ public class BossTrackerPlugin extends Plugin
 		syncUi();
 	}
 
+	/**
+	 * Whether the player typed a chat command themselves. RuneLite hands the commands everyone's
+	 * public, private, friends and clan chat, so without this anyone nearby saying "!end" would
+	 * end the player's session.
+	 */
+	private boolean isOwnCommand(ChatMessage chatMessage)
+	{
+		if (chatMessage.getType() == ChatMessageType.PRIVATECHATOUT)
+		{
+			return true;
+		}
+		Player local = client.getLocalPlayer();
+		return local != null && local.getName() != null && chatMessage.getName() != null
+			&& Text.sanitize(chatMessage.getName()).equals(Text.sanitize(local.getName()));
+	}
+
 	private void infoCommand(ChatMessage chatMessage, String message)
 	{
-		sessionManager.announceCurrentInfo();
+		if (isOwnCommand(chatMessage))
+		{
+			sessionManager.announceCurrentInfo();
+		}
 	}
 
 	private void endCommand(ChatMessage chatMessage, String message)
 	{
-		sessionManager.end();
-		syncUi();
+		if (isOwnCommand(chatMessage))
+		{
+			sessionManager.end();
+			syncUi();
+		}
 	}
 
 	private void pauseCommand(ChatMessage chatMessage, String message)
 	{
-		sessionManager.pause();
-		syncUi();
+		if (isOwnCommand(chatMessage))
+		{
+			sessionManager.pause();
+			syncUi();
+		}
 	}
 
 	private void resumeCommand(ChatMessage chatMessage, String message)
 	{
-		sessionManager.resume();
-		syncUi();
+		if (isOwnCommand(chatMessage))
+		{
+			sessionManager.resume();
+			syncUi();
+		}
 	}
 
 	/**
