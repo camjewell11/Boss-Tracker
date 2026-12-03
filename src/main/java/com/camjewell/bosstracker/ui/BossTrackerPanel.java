@@ -217,6 +217,10 @@ public class BossTrackerPanel extends PluginPanel
 	private BossSession lastRenderedTeammateSession;
 	private List<TeammateUnique> lastRenderedTeammateUniques;
 	private final JPanel lootGridPanel = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
+	/** lootGridPanel in its card, like each of By Kill's. */
+	private final Card lootGridCard = lootGridCard(lootGridPanel);
+	/** The grouped view: lootGridCard with space around it. */
+	private final JPanel lootGridHolder = new JPanel(new BorderLayout());
 	/** By Kill's cards, shown in place of lootGridPanel. */
 	private final JPanel lootKillsPanel = new JPanel(new PanelStyle.RowsLayout(0));
 	/** The boss's own loot, either view; the Loot heading collapses it. */
@@ -1282,10 +1286,10 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			boolean collapsed = lootCollapseButton.isSelected();
 			lootBodyPanel.setVisible(!collapsed);
-			minionSection.grid.setVisible(!collapsed);
-			perfectBonusSection.grid.setVisible(!collapsed);
-			cacheSection.grid.setVisible(!collapsed);
-			supplySection.grid.setVisible(!collapsed);
+			minionSection.gridCard.setVisible(!collapsed && minionSection.grid.getComponentCount() > 0);
+			perfectBonusSection.gridCard.setVisible(!collapsed && perfectBonusSection.grid.getComponentCount() > 0);
+			cacheSection.gridCard.setVisible(!collapsed && cacheSection.grid.getComponentCount() > 0);
+			supplySection.gridCard.setVisible(!collapsed && supplySection.grid.getComponentCount() > 0);
 			sessionViewPanel.revalidate();
 			sessionViewPanel.repaint();
 		});
@@ -1314,13 +1318,14 @@ public class BossTrackerPanel extends PluginPanel
 		headerPanel.add(PanelStyle.sectionHeader(lootCollapseButton, lootChips), BorderLayout.NORTH);
 		headerPanel.add(statsRows, BorderLayout.SOUTH);
 
-		lootGridPanel.setOpaque(false);
-		lootGridPanel.setBorder(new EmptyBorder(8, 0, 4, 0));
+		lootGridHolder.setOpaque(false);
+		lootGridHolder.setBorder(new EmptyBorder(8, 0, 4, 0));
+		lootGridHolder.add(lootGridCard);
 		lootKillsPanel.setOpaque(false);
 		lootKillsPanel.setBorder(new EmptyBorder(8, 0, 4 - PanelStyle.CARD_GAP, 0));
 		lootKillsPanel.setVisible(false);
 		lootBodyPanel.setOpaque(false);
-		lootBodyPanel.add(lootGridPanel);
+		lootBodyPanel.add(lootGridHolder);
 		lootBodyPanel.add(lootKillsPanel);
 
 		// Minion drops (God Wars bodyguards), perfect-kill bonus loot (Desert Treasure II bosses)
@@ -1359,6 +1364,7 @@ public class BossTrackerPanel extends PluginPanel
 			if (lastRenderedLootBoss != null)
 			{
 				lootGridPanel.removeAll();
+				lootGridCard.setVisible(false);
 				lootGridPanel.revalidate();
 				lootGridPanel.repaint();
 				lootKillsPanel.removeAll();
@@ -1429,7 +1435,7 @@ public class BossTrackerPanel extends PluginPanel
 
 		// Splits are set on the running session's own drops, not the all-time totals.
 		BossSession splitSession = !allTime && raid && display == sessionManager.getSession() ? display : null;
-		lootGridPanel.setVisible(!byKill);
+		lootGridHolder.setVisible(!byKill);
 		lootKillsPanel.setVisible(byKill);
 		if (byKill)
 		{
@@ -1440,6 +1446,7 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			lootKillsPanel.removeAll();
 			populateLootGrid(lootGridPanel, lootMap, showIgnored, splitSession);
+			lootGridCard.setVisible(lootGridPanel.getComponentCount() > 0);
 		}
 
 		Boss boss = display.getBoss();
@@ -1455,6 +1462,15 @@ public class BossTrackerPanel extends PluginPanel
 		refreshExtraSection(supplySection, SupplyDrops.hasSupplies(boss), "Supplies", "Supply Drops",
 			allTime ? lootTracker.getLifetimeSupplyLoot() : lootTracker.getSessionSupplyLoot(),
 			allTime ? lootTracker.getLifetimeSupplyDrops() : lootTracker.getSessionSupplyDrops(), showIgnored);
+	}
+
+	/** A loot grid in a card of its own, padded like By Kill's. */
+	private static Card lootGridCard(JPanel grid)
+	{
+		grid.setOpaque(false);
+		Card card = new Card(new BorderLayout(), new Insets(6, 6, 6, 6), 0);
+		card.add(grid, BorderLayout.CENTER);
+		return card;
 	}
 
 	/**
@@ -1552,6 +1568,7 @@ public class BossTrackerPanel extends PluginPanel
 		final StatTile killsLabel = new StatTile("", "");
 		final StatTile totalGpLabel = new StatTile("Total GP", "");
 		final JPanel grid = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
+		final Card gridCard = lootGridCard(grid);
 
 		ExtraLootSection()
 		{
@@ -1560,11 +1577,10 @@ public class BossTrackerPanel extends PluginPanel
 			top.add(PanelStyle.sectionHeader(title, null), BorderLayout.NORTH);
 			top.add(StatTile.row(killsLabel, totalGpLabel), BorderLayout.SOUTH);
 
-			grid.setOpaque(false);
 			panel.setOpaque(false);
 			panel.setBorder(new EmptyBorder(10, 0, 4, 0));
 			panel.add(top, BorderLayout.NORTH);
-			panel.add(grid, BorderLayout.CENTER);
+			panel.add(gridCard, BorderLayout.CENTER);
 			panel.setVisible(false);
 		}
 	}
@@ -1591,7 +1607,7 @@ public class BossTrackerPanel extends PluginPanel
 		section.totalGpLabel.set("Total GP", GpFormat.compact(totalGp));
 
 		populateLootGrid(section.grid, loot, showIgnored, null);
-		section.grid.setVisible(!lootCollapseButton.isSelected());
+		section.gridCard.setVisible(!lootCollapseButton.isSelected() && section.grid.getComponentCount() > 0);
 		section.panel.setVisible(true);
 	}
 
