@@ -597,17 +597,27 @@ public class BossTrackerPanel extends PluginPanel
 		statusRow.add(Box.createHorizontalStrut(6));
 		statusRow.add(sessionSlayerIconLabel);
 
-		JPanel nameBlock = new JPanel(new GridLayout(2, 1, 0, 2));
+		// The status line takes no room while hidden (no session), and the name and status sit
+		// centred beside the icon rather than at the top of its height.
+		JPanel nameBlock = new JPanel(new PanelStyle.RowsLayout(2));
 		nameBlock.setOpaque(false);
 		nameBlock.add(bossNameLabel);
 		nameBlock.add(statusRow);
+		JPanel nameHolder = new JPanel(new GridBagLayout());
+		nameHolder.setOpaque(false);
+		GridBagConstraints centredLeft = new GridBagConstraints();
+		centredLeft.weightx = 1;
+		centredLeft.fill = GridBagConstraints.HORIZONTAL;
+		centredLeft.anchor = GridBagConstraints.WEST;
+		nameHolder.add(nameBlock, centredLeft);
 
+		// Hidden with no session, so "No Session" isn't pushed right by an empty icon slot.
 		bossIconLabel.setPreferredSize(new Dimension(36, 32));
 		bossIconLabel.setHorizontalAlignment(SwingConstants.CENTER);
 		JPanel header = new JPanel(new BorderLayout(8, 0));
 		header.setOpaque(false);
 		header.add(bossIconLabel, BorderLayout.WEST);
-		header.add(nameBlock, BorderLayout.CENTER);
+		header.add(nameHolder, BorderLayout.CENTER);
 
 		// One row per stat. Team Deaths is added only while it's shown (see showTeamDeaths).
 		sessionInfoSection.setLayout(new PanelStyle.RowsLayout(5));
@@ -711,14 +721,16 @@ public class BossTrackerPanel extends PluginPanel
 		goalIconLabel.setPreferredSize(new Dimension(36, 32));
 		goalIconLabel.setHorizontalAlignment(SwingConstants.CENTER);
 
-		JPanel statsGrid = new JPanel(new GridLayout(2, 2, 10, 3));
+		// One stat per row, like the session card: side by side, each half was too narrow for a
+		// name and its value, so every value wrapped onto a second line.
+		JPanel statsGrid = new JPanel(new PanelStyle.RowsLayout(5));
 		statsGrid.setOpaque(false);
 		statsGrid.add(goalKphLabel);
-		statsGrid.add(goalKillsDoneLabel);
 		statsGrid.add(goalTtgLabel);
+		statsGrid.add(goalKillsDoneLabel);
 		statsGrid.add(goalKillsLeftLabel);
 
-		JPanel statsRow = new JPanel(new BorderLayout(6, 0));
+		JPanel statsRow = new JPanel(new BorderLayout(8, 0));
 		statsRow.setOpaque(false);
 		statsRow.add(goalIconLabel, BorderLayout.WEST);
 		statsRow.add(statsGrid, BorderLayout.CENTER);
@@ -729,11 +741,11 @@ public class BossTrackerPanel extends PluginPanel
 
 		JPanel progressBarPanel = new JPanel(new BorderLayout());
 		progressBarPanel.setOpaque(false);
-		progressBarPanel.setBorder(new EmptyBorder(6, 0, 4, 0));
+		progressBarPanel.setBorder(new EmptyBorder(8, 0, 6, 0));
 		progressBarPanel.add(goalProgressBar);
 
 		goalItemsPanel.setOpaque(false);
-		goalItemsPanel.setBorder(new EmptyBorder(3, 0, 0, 0));
+		goalItemsPanel.setBorder(new EmptyBorder(5, 0, 0, 0));
 
 		JPanel southPanel = new JPanel();
 		southPanel.setLayout(new BoxLayout(southPanel, BoxLayout.Y_AXIS));
@@ -1108,6 +1120,7 @@ public class BossTrackerPanel extends PluginPanel
 		if (!hasGoal)
 		{
 			goalIconLabel.setIcon(null);
+			goalIconLabel.setVisible(false);
 			goalKphLabel.set("KPH: ", "N/A");
 			goalTtgLabel.set("TTG: ", "N/A");
 			goalKillsDoneLabel.set("Kills Done: ", "N/A");
@@ -1119,6 +1132,7 @@ public class BossTrackerPanel extends PluginPanel
 			return;
 		}
 
+		goalIconLabel.setVisible(true);
 		itemManager.getImage(display.getBoss().getIconItemId()).addTo(goalIconLabel);
 
 		int currentKc = display.getKillCount();
@@ -2420,6 +2434,7 @@ public class BossTrackerPanel extends PluginPanel
 			bossNameLabel.setForeground(ENDED_COLOR);
 			sessionStatusLabel.setVisible(false);
 			bossIconLabel.setIcon(null);
+			bossIconLabel.setVisible(false);
 			sessionSlayerIconLabel.setVisible(false);
 			kphLabel.set("KPH: ", "N/A");
 			killsLabel.set("Kills: ", "N/A");
@@ -2444,6 +2459,7 @@ public class BossTrackerPanel extends PluginPanel
 		bossNameLabel.setText(display.getBoss().getBossName());
 		bossNameLabel.setForeground(Color.WHITE);
 		sessionStatusLabel.setVisible(true);
+		bossIconLabel.setVisible(true);
 		if (session == null)
 		{
 			setSessionStatus("Ended", ENDED_COLOR);
