@@ -104,6 +104,47 @@ public class GoalManagerDropGoalsTest
 		assertEquals(0, goalManager.getGoal().lootProgressGp(lifetimeLoot, itemId -> 1_000));
 	}
 
+	/** Clicking From now on a goal already counting from now starts it again from zero. */
+	@Test
+	public void restartingFromNowStartsCountingAgain()
+	{
+		goalManager.setDropGoals(41_000_000, shards(3), true, lifetimeLoot);
+		lifetimeLoot.put(SHARD, 3);
+		lifetimeLoot.put(BONES, 45);
+
+		goalManager.setDropGoals(41_000_000, shards(3), true, true, lifetimeLoot);
+
+		assertEquals(0, onlyItemGoal().obtained(lifetimeLoot));
+		assertEquals(0, goalManager.getGoal().lootProgressGp(lifetimeLoot, itemId -> 1_000));
+	}
+
+	@Test
+	public void changingOneItemsQuantityKeepsItsProgress()
+	{
+		goalManager.setDropGoals(0, shards(2), true, lifetimeLoot);
+		lifetimeLoot.put(SHARD, 4);
+		onlyItemGoal().setNotified(true);
+
+		goalManager.setItemGoalQuantity("Venator shard", 5, lifetimeLoot);
+
+		assertEquals(2, onlyItemGoal().obtained(lifetimeLoot));
+		assertEquals(5, onlyItemGoal().getQuantity());
+		// Not reached any more, so reaching 5 announces it again
+		assertFalse(onlyItemGoal().isNotified());
+	}
+
+	@Test
+	public void lowerQuantityStillReachedIsNotAnnouncedAgain()
+	{
+		goalManager.setDropGoals(0, shards(3), false, lifetimeLoot);
+		lifetimeLoot.put(SHARD, 3);
+		onlyItemGoal().setNotified(true);
+
+		goalManager.setItemGoalQuantity("Venator shard", 2, lifetimeLoot);
+
+		assertTrue(onlyItemGoal().isNotified());
+	}
+
 	@Test
 	public void resettingClearsItemGoals()
 	{

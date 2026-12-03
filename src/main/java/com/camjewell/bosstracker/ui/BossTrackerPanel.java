@@ -44,6 +44,8 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.text.ParseException;
 import java.time.Instant;
@@ -736,7 +738,12 @@ public class BossTrackerPanel extends PluginPanel
 		boolean fromNow = (!goal.isLootGoalSet() && goal.getItemGoals().isEmpty()) || goal.isLootGoalFromNow();
 		JRadioButton lootFromNowButton = new JRadioButton("From now", fromNow);
 		JRadioButton lootAllTimeButton = new JRadioButton("All time", !fromNow);
-		lootFromNowButton.setToolTipText("Count only loot that drops after the goal is set; an item added later counts from then");
+		lootFromNowButton.setToolTipText("Count only loot that drops after the goal is set; an item added later counts from then."
+			+ " Clicking it restarts every count from zero");
+		// Clicking From now, even while it's already chosen, starts the counts again
+		AtomicBoolean restartFromNow = new AtomicBoolean();
+		lootFromNowButton.addActionListener(e -> restartFromNow.set(true));
+		lootAllTimeButton.addActionListener(e -> restartFromNow.set(false));
 		lootAllTimeButton.setToolTipText("Count all of this boss's tracked loot, including earlier sessions");
 		ButtonGroup lootCountGroup = new ButtonGroup();
 		lootCountGroup.add(lootFromNowButton);
@@ -803,6 +810,68 @@ public class BossTrackerPanel extends PluginPanel
 		itemButtons.add(addItemButton);
 		itemButtons.add(removeItemButton);
 
+		// Right-click or double-click a listed item to change how many to get; progress is kept
+		Runnable changeSelectedQuantity = () ->
+		{
+			int selected = itemGoalsList.getSelectedIndex();
+			if (selected < 0)
+			{
+				return;
+			}
+			ItemGoal item = itemGoalsModel.get(selected);
+			Integer quantity = askItemGoalQuantity(dialogPanel, item);
+			if (quantity != null)
+			{
+				itemGoalsModel.set(selected, new ItemGoal(item.getItemName(), item.getItemIds(), quantity));
+			}
+		};
+		JPopupMenu itemMenu = new JPopupMenu();
+		JMenuItem changeQuantityItem = new JMenuItem("Change Quantity");
+		changeQuantityItem.addActionListener(e -> changeSelectedQuantity.run());
+		JMenuItem removeItem = new JMenuItem("Remove");
+		removeItem.addActionListener(e -> removeItemButton.doClick());
+		itemMenu.add(changeQuantityItem);
+		itemMenu.add(removeItem);
+		itemGoalsList.addMouseListener(new MouseAdapter()
+		{
+			@Override
+			public void mousePressed(MouseEvent e)
+			{
+				showMenu(e);
+			}
+
+			@Override
+			public void mouseReleased(MouseEvent e)
+			{
+				showMenu(e);
+			}
+
+			@Override
+			public void mouseClicked(MouseEvent e)
+			{
+				if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2
+					&& itemGoalsList.locationToIndex(e.getPoint()) >= 0)
+				{
+					changeSelectedQuantity.run();
+				}
+			}
+
+			private void showMenu(MouseEvent e)
+			{
+				if (!e.isPopupTrigger())
+				{
+					return;
+				}
+				int index = itemGoalsList.locationToIndex(e.getPoint());
+				if (index < 0 || !itemGoalsList.getCellBounds(index, index).contains(e.getPoint()))
+				{
+					return;
+				}
+				itemGoalsList.setSelectedIndex(index);
+				itemMenu.show(itemGoalsList, e.getX(), e.getY());
+			}
+		});
+
 		JPanel itemGoalsPanel = new JPanel(new BorderLayout(0, 5));
 		itemGoalsPanel.add(new JLabel("Item Goals, e.g. 3 x Venator shard:"), BorderLayout.NORTH);
 		itemGoalsPanel.add(new JScrollPane(itemGoalsList), BorderLayout.CENTER);
@@ -833,7 +902,7 @@ public class BossTrackerPanel extends PluginPanel
 			commitSpinner(endSpinner);
 			goalManager.setGoal((int) goalStartKcModel.getValue(), (int) goalEndKcModel.getValue());
 			goalManager.setDropGoals(lootGoalGp, Collections.list(itemGoalsModel.elements()), lootFromNowButton.isSelected(),
-				lootTracker.getGoalLoot());
+				restartFromNow.get(), lootTracker.getGoalLoot());
 			refresh();
 			return;
 		}
@@ -927,6 +996,24 @@ public class BossTrackerPanel extends PluginPanel
 			commitSpinner(quantitySpinner);
 			return new ItemGoal(selected, options.get(selected), quantityModel.getNumber().intValue());
 		}
+	}
+
+	/** Asks for a new quantity for an item goal, or null if cancelled. */
+	private Integer askItemGoalQuantity(Component parent, ItemGoal item)
+	{
+		SpinnerNumberModel quantityModel = new SpinnerNumberModel(item.getQuantity(), 1, 1_000_000, 1);
+		JSpinner quantitySpinner = new JSpinner(quantityModel);
+		JPanel panel = new JPanel(new GridLayout(0, 1, 0, 4));
+		panel.add(new JLabel("How many " + item.getItemName() + " to get"));
+		panel.add(quantitySpinner);
+
+		int option = JOptionPane.showConfirmDialog(parent, panel, "Change Item Goal", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+		if (option != JOptionPane.OK_OPTION)
+		{
+			return null;
+		}
+		commitSpinner(quantitySpinner);
+		return quantityModel.getNumber().intValue();
 	}
 
 	/**
@@ -1047,6 +1134,7 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			JLabel label = new JLabel();
 			label.setBorder(new EmptyBorder(0, 5, 7, 5));
+			label.setComponentPopupMenu(itemGoalLabelMenu(label));
 			goalItemsPanel.add(label);
 		}
 		if (goalItemsPanel.getComponentCount() != shown)
@@ -1064,6 +1152,45 @@ public class BossTrackerPanel extends PluginPanel
 				+ " / " + item.getQuantity() + (complete ? " (done)" : "")));
 			label.setToolTipText(goal.isLootGoalFromNow() ? "Counting drops since this item was added to the goal" : "Counting all-time drops");
 		}
+	}
+
+	/**
+	 * The right-click menu of one item goal's line: change its quantity, keeping its progress, plus
+	 * the goals panel's own options, which the line would otherwise hide.
+	 */
+	private JPopupMenu itemGoalLabelMenu(JLabel label)
+	{
+		JPopupMenu menu = new JPopupMenu();
+		JMenuItem changeQuantity = new JMenuItem("Change Quantity");
+		changeQuantity.addActionListener(e ->
+		{
+			BossGoal goal = goalManager.getGoal();
+			int index = Arrays.asList(goalItemsPanel.getComponents()).indexOf(label);
+			if (goal == null || index < 0 || index >= goal.getItemGoals().size())
+			{
+				return;
+			}
+			ItemGoal item = goal.getItemGoals().get(index);
+			Integer quantity = askItemGoalQuantity(this, item);
+			if (quantity != null)
+			{
+				goalManager.setItemGoalQuantity(item.getItemName(), quantity, lootTracker.getGoalLoot());
+				refresh();
+			}
+		});
+		JMenuItem setGoal = new JMenuItem("Set Boss Goal");
+		setGoal.addActionListener(e -> openSetGoalDialog());
+		JMenuItem resetGoal = new JMenuItem("Reset Boss Goal");
+		resetGoal.addActionListener(e ->
+		{
+			goalManager.resetGoal();
+			refresh();
+		});
+		menu.add(changeQuantity);
+		menu.addSeparator();
+		menu.add(setGoal);
+		menu.add(resetGoal);
+		return menu;
 	}
 
 	private void refreshLootGoalLabel(BossGoal goal)

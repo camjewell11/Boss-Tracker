@@ -139,12 +139,22 @@ public class GoalManager
 	 */
 	public void setDropGoals(long lootGoalGp, List<ItemGoal> itemGoals, boolean fromNow, Map<Integer, Integer> lifetimeLoot)
 	{
+		setDropGoals(lootGoalGp, itemGoals, fromNow, false, lifetimeLoot);
+	}
+
+	/**
+	 * As {@link #setDropGoals(long, List, boolean, Map)}, but with {@code restart} every goal
+	 * counting from now starts again from zero, the existing ones included.
+	 */
+	public void setDropGoals(long lootGoalGp, List<ItemGoal> itemGoals, boolean fromNow, boolean restart,
+		Map<Integer, Integer> lifetimeLoot)
+	{
 		if (goal == null)
 		{
 			return;
 		}
 
-		boolean keepStart = fromNow == goal.isLootGoalFromNow();
+		boolean keepStart = !(fromNow && restart) && fromNow == goal.isLootGoalFromNow();
 		Map<Integer, Integer> baseline = null;
 		if (fromNow && (lootGoalGp > 0 || !itemGoals.isEmpty()))
 		{
@@ -157,8 +167,10 @@ public class GoalManager
 			ItemGoal existing = keepStart ? findItemGoal(wanted.getItemName()) : null;
 			int startQuantity = existing != null ? existing.getStartQuantity()
 				: fromNow ? wanted.lifetimeQuantity(lifetimeLoot) : 0;
-			boolean notified = existing != null && existing.getQuantity() == wanted.getQuantity() && existing.isNotified();
-			items.add(new ItemGoal(wanted.getItemName(), new ArrayList<>(wanted.getItemIds()), wanted.getQuantity(), startQuantity, notified));
+			ItemGoal item = new ItemGoal(wanted.getItemName(), new ArrayList<>(wanted.getItemIds()), wanted.getQuantity(), startQuantity, false);
+			// Still reached after a quantity change: don't announce it again
+			item.setNotified(existing != null && existing.isNotified() && item.isComplete(lifetimeLoot));
+			items.add(item);
 		}
 
 		if (lootGoalGp != goal.getLootGoalGp() || !keepStart)
@@ -169,6 +181,42 @@ public class GoalManager
 		goal.setLootGoalBaseline(baseline);
 		goal.setItemGoals(items);
 		persistGoal(goal);
+	}
+
+	/**
+	 * Changes how many of one item goal's item to get, keeping the progress made toward it. The
+	 * goal-reached message can fire again if the new quantity isn't reached yet.
+	 */
+	public void setItemGoalQuantity(String itemName, int quantity, Map<Integer, Integer> lifetimeLoot)
+	{
+		if (goal == null || quantity <= 0)
+		{
+			return;
+		}
+
+		List<ItemGoal> items = new ArrayList<>();
+		boolean changed = false;
+		for (ItemGoal item : goal.getItemGoals())
+		{
+			if (item.getItemName().equals(itemName) && item.getQuantity() != quantity)
+			{
+				ItemGoal edited = new ItemGoal(item.getItemName(), new ArrayList<>(item.getItemIds()), quantity,
+					item.getStartQuantity(), false);
+				edited.setNotified(edited.isComplete(lifetimeLoot) && item.isNotified());
+				items.add(edited);
+				changed = true;
+			}
+			else
+			{
+				items.add(item);
+			}
+		}
+
+		if (changed)
+		{
+			goal.setItemGoals(items);
+			persistGoal(goal);
+		}
 	}
 
 	private ItemGoal findItemGoal(String itemName)
