@@ -508,6 +508,23 @@ public class SessionManager
 	}
 
 	/**
+	 * The session time the side panel shows: the running session's, still counting, or else the
+	 * last ended session's final time, as History records it.
+	 */
+	public int computeDisplayedElapsedSeconds()
+	{
+		if (session != null)
+		{
+			return computeActualElapsedSeconds();
+		}
+		if (lastCompletedSession == null || lastCompletedSession.getLastKillAt() == null)
+		{
+			return 0;
+		}
+		return computeFinalSessionSeconds(lastCompletedSession);
+	}
+
+	/**
 	 * Completed pauses plus the one currently in progress, if any. {@code pausedSeconds} is only
 	 * banked by {@link #resume()}, so counting it alone leaves the live timer running throughout a
 	 * pause and then snapping backwards on resume.
@@ -1011,7 +1028,9 @@ public class SessionManager
 		queueGameMessage("Kills: " + s.getKillsThisSession());
 		queueGameMessage("Avg Kill: " + TimeFormat.minutesSeconds(s.getAverageKillTimeSeconds()));
 		queueGameMessage("Idle Time: " + TimeFormat.minutesSeconds(s.getIdleSeconds()));
-		queueGameMessage("Session Time: " + TimeFormat.minutesSeconds(computeActualElapsedSeconds()));
+		int sessionSeconds = s == session ? computeActualElapsedSeconds()
+			: s.getLastKillAt() != null ? computeFinalSessionSeconds(s) : 0;
+		queueGameMessage("Session Time: " + TimeFormat.minutesSeconds(sessionSeconds));
 		queueGameMessage("-------------------------");
 	}
 

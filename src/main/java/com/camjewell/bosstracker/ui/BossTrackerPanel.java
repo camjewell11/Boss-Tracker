@@ -1395,11 +1395,14 @@ public class BossTrackerPanel extends PluginPanel
 		int kills = allTime ? lootTracker.getLifetimeKillsTracked() : display.getKillsThisSession();
 		double hours = allTime
 			? lootTracker.getLifetimeTimeActualSeconds() / 3600.0
-			: sessionManager.computeActualElapsedSeconds() / 3600.0;
+			: sessionManager.computeDisplayedElapsedSeconds() / 3600.0;
 
+		// Three tiles across have no room for every digit: abbreviated, with the exact amount on hover.
 		lootGpPerHourLabel.set("GP/Hr", hours > 0 ? GpFormat.abbreviated(totalGp / hours) : "N/A");
-		lootGpPerKillLabel.set("GP/Kill", kills > 0 ? GpFormat.compact(totalGp / kills) : "N/A");
-		lootTotalGpLabel.set("Total GP", GpFormat.compact(totalGp));
+		lootGpPerKillLabel.set("GP/Kill", kills > 0 ? GpFormat.abbreviated(totalGp / kills) : "N/A");
+		lootTotalGpLabel.set("Total GP", GpFormat.abbreviated(totalGp));
+		lootGpPerKillLabel.setToolTipText(kills > 0 ? GpFormat.exact(totalGp / kills) + " gp" : null);
+		lootTotalGpLabel.setToolTipText(GpFormat.exact(totalGp) + " gp");
 
 		boolean raid = display.getBoss().isRaid();
 		boolean showSplits = raid && hasUniques(display.getBoss(), lootMap, priceCache::getPrice,
@@ -1411,8 +1414,8 @@ public class BossTrackerPanel extends PluginPanel
 				? totalGp + lifetimeSplitAdjustment(display.getBoss(), false)
 				: UniqueSplits.afterSplits(totalGp, lootMap, display.getUniqueSplits(), display.getTeammateUniques(), priceCache::getPrice);
 			lootSplitGpPerHourLabel.set("Split GP/Hr", hours > 0 ? GpFormat.abbreviated(afterSplits / hours) : "N/A");
-			lootSplitGpPerKillLabel.set("Split GP/Kill", kills > 0 ? GpFormat.compact(afterSplits / kills) : "N/A");
-			lootAfterSplitsLabel.set("After Splits", GpFormat.compact(afterSplits));
+			lootSplitGpPerKillLabel.set("Split GP/Kill", kills > 0 ? GpFormat.abbreviated(afterSplits / kills) : "N/A");
+			lootAfterSplitsLabel.set("After Splits", GpFormat.abbreviated(afterSplits));
 		}
 		refreshLiveTeammateSection(display);
 
@@ -2622,7 +2625,7 @@ public class BossTrackerPanel extends PluginPanel
 		fastestKillLabel.set("Fastest Kill: ", TimeFormat.minutesSeconds(display.getFastestKillSeconds()));
 		idleTimeLabel.set("Idle Time: ", TimeFormat.minutesSeconds(display.getIdleSeconds()));
 		sessionTimeLabel.set("Session Time: ",
-			TimeFormat.minutesSeconds(session != null ? sessionManager.computeActualElapsedSeconds() : 0));
+			TimeFormat.minutesSeconds(sessionManager.computeDisplayedElapsedSeconds()));
 
 		tripLabel.set("Trip: ", formatCurrentTrip(display));
 		killsPerTripLabel.set("Kills/Trip: ", formatKillsPerTrip(display));
