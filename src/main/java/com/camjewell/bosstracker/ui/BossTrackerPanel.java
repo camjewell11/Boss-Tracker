@@ -4,6 +4,7 @@ import com.camjewell.bosstracker.BossTrackerConfig;
 import com.camjewell.bosstracker.boss.Boss;
 import com.camjewell.bosstracker.history.DateQuery;
 import com.camjewell.bosstracker.history.DryStreak;
+import com.camjewell.bosstracker.history.EarnedValues;
 import com.camjewell.bosstracker.history.ItemDropSearch;
 import com.camjewell.bosstracker.history.LootSummary;
 import com.camjewell.bosstracker.history.SessionHistoryManager;
@@ -64,7 +65,9 @@ import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntToLongFunction;
+import java.util.function.ToDoubleBiFunction;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import javax.swing.AbstractButton;
@@ -1222,7 +1225,7 @@ public class BossTrackerPanel extends PluginPanel
 		if (showSplits)
 		{
 			double afterSplits = allTime
-				? totalGp + lifetimeSplitAdjustment(display.getBoss())
+				? totalGp + lifetimeSplitAdjustment(display.getBoss(), false)
 				: UniqueSplits.afterSplits(totalGp, lootMap, display.getUniqueSplits(), display.getTeammateUniques(), priceCache::getPrice);
 			lootSplitGpPerHourLabel.setText(htmlLabelStacked("Split GP/Hr", hours > 0 ? GpFormat.abbreviated(afterSplits / hours) : "N/A", "left"));
 			lootSplitGpPerKillLabel.setText(htmlLabelStacked("Split GP/Kill", kills > 0 ? GpFormat.compact(afterSplits / kills) : "N/A"));
@@ -1415,10 +1418,38 @@ public class BossTrackerPanel extends PluginPanel
 	 */
 	private String buildLootTooltip(int itemId, int quantity, long unitPrice, double totalValue)
 	{
+		return buildLootTooltip(itemId, quantity, unitPrice, totalValue, false);
+	}
+
+	/**
+	 * The hover for a total taken from its loot's prices when it dropped, giving its worth at
+	 * today's prices too.
+	 *
+	 * @param description a line to lead with, or null
+	 */
+	private static String earnedTooltip(String description, double worthNow)
+	{
+		return "<html>" + (description != null ? description + "<br>" : "")
+			+ "Valued at what each drop was worth when it dropped"
+			+ "<br>Worth now: " + GpFormat.exact(worthNow) + "</html>";
+	}
+
+	/**
+	 * @param showWorthNow whether to add what it's worth at today's price, beside a value taken
+	 * from its prices when it dropped
+	 */
+	private String buildLootTooltip(int itemId, int quantity, long unitPrice, double totalValue, boolean showWorthNow)
+	{
 		StringBuilder tooltip = new StringBuilder("<html>")
 			.append(priceCache.getName(itemId)).append(" x ").append(quantity)
 			.append("<br>GP/Item: ").append(GpFormat.exact(unitPrice))
 			.append("<br>Value: ").append(GpFormat.exact(totalValue));
+		if (showWorthNow)
+		{
+			long nowPrice = priceCache.getPrice(itemId);
+			tooltip.append("<br>Worth now: ").append(GpFormat.exact((double) nowPrice * quantity))
+				.append(" (").append(GpFormat.exact(nowPrice)).append(" ea)");
+		}
 
 		long haPrice = priceCache.getHaPrice(itemId);
 		if (haPrice > 0)
@@ -1702,14 +1733,16 @@ public class BossTrackerPanel extends PluginPanel
 
 	/**
 	 * How splits change a raid's all-time loot value: less what went to the group or to tax,
-	 * plus the player's shares of teammates' uniques. Own splits use today's prices, like the
-	 * all-time total they come off. Counts the running session, whose loot is already in that
-	 * total.
+	 * plus the player's shares of teammates' uniques. Counts the running session, whose loot is
+	 * already in that total.
+	 *
+	 * @param atDrop whether own splits are valued at their prices when they dropped, like the boss
+	 * search's total, or today's, like the Session tab's all-time total
 	 */
-	private double lifetimeSplitAdjustment(Boss boss)
+	private double lifetimeSplitAdjustment(Boss boss, boolean atDrop)
 	{
 		double adjustment = 0;
-		for (double givenAway : lifetimeGivenAwayByItem(boss).values())
+		for (double givenAway : lifetimeGivenAwayByItem(boss, atDrop).values())
 		{
 			adjustment -= givenAway;
 		}
@@ -1763,21 +1796,28 @@ public class BossTrackerPanel extends PluginPanel
 	}
 
 	/**
-	 * What each of a raid's uniques lost to splits across every session, at today's prices, with
-	 * an entry for every unique ever given a split.
+	 * What each of a raid's uniques lost to splits across every session, with an entry for every
+	 * unique ever given a split.
+	 *
+	 * @param atDrop whether to value them at their prices when they dropped, or today's
 	 */
-	private Map<Integer, Double> lifetimeGivenAwayByItem(Boss boss)
+	private Map<Integer, Double> lifetimeGivenAwayByItem(Boss boss, boolean atDrop)
 	{
 		Map<Integer, Double> givenAway = new LinkedHashMap<>();
 		for (SessionHistoryEntry entry : historyForBoss(boss))
 		{
-			UniqueSplits.givenAwayByItem(entry.getLootItemQuantities(), entry.getUniqueSplits(), priceCache::getPrice)
+			IntToLongFunction price = atDrop ? itemId -> historyPrice(entry, itemId) : priceCache::getPrice;
+			UniqueSplits.givenAwayByItem(entry.getLootItemQuantities(), entry.getUniqueSplits(), price)
 				.forEach((itemId, value) -> givenAway.merge(itemId, value, Double::sum));
 		}
 		BossSession live = sessionManager.getSession();
 		if (live != null && live.getBoss() == boss)
 		{
-			UniqueSplits.givenAwayByItem(lootTracker.getSessionLoot(), live.getUniqueSplits(), priceCache::getPrice)
+			Map<Integer, Long> dropPrices = lootTracker.getSessionDropPrices();
+			IntToLongFunction price = atDrop
+				? itemId -> dropPrices.getOrDefault(itemId, priceCache.getPrice(itemId))
+				: priceCache::getPrice;
+			UniqueSplits.givenAwayByItem(lootTracker.getSessionLoot(), live.getUniqueSplits(), price)
 				.forEach((itemId, value) -> givenAway.merge(itemId, value, Double::sum));
 		}
 		return givenAway;
@@ -2532,14 +2572,22 @@ public class BossTrackerPanel extends PluginPanel
 		BossStats stats = result.getStats();
 		BossLoot loot = result.getLoot();
 		Map<Integer, Integer> lootMap = loot.getItemQuantities();
-		List<LookupExtraLoot> extras = lookupExtraLoot(loot);
+		List<LookupExtraLoot> extras = lookupExtraLoot(boss, loot);
 		boolean grouped = lookupLootGrouped && !extras.isEmpty();
 		Map<Integer, Integer> shownLoot = new HashMap<>(lootMap);
+		// What each item shown earned, at its prices when it dropped
+		Map<Integer, Double> earnedByItem = new HashMap<>();
+		EarnedValues earned = earnedValues(boss, SessionHistoryEntry::getLootItemQuantities, lootTracker.getSessionLoot());
+		lootMap.forEach((itemId, quantity) -> earnedByItem.put(itemId, earned.value(itemId, quantity, priceCache.getPrice(itemId))));
 		if (grouped)
 		{
 			for (LookupExtraLoot extra : extras)
 			{
-				extra.loot.forEach((itemId, quantity) -> shownLoot.merge(itemId, quantity, Integer::sum));
+				extra.loot.forEach((itemId, quantity) ->
+				{
+					shownLoot.merge(itemId, quantity, Integer::sum);
+					earnedByItem.merge(itemId, extra.earned.value(itemId, quantity, priceCache.getPrice(itemId)), Double::sum);
+				});
 			}
 		}
 
@@ -2621,10 +2669,13 @@ public class BossTrackerPanel extends PluginPanel
 		}
 		if (!shownLoot.isEmpty())
 		{
+			// Valued at what each drop was worth when it dropped, with today's worth on hover
 			double totalGp = 0;
+			double totalGpNow = 0;
 			for (Map.Entry<Integer, Integer> entry : shownLoot.entrySet())
 			{
-				totalGp += (double) priceCache.getPrice(entry.getKey()) * entry.getValue();
+				totalGp += earnedByItem.get(entry.getKey());
+				totalGpNow += (double) priceCache.getPrice(entry.getKey()) * entry.getValue();
 			}
 
 			// Was Math.max(lootKillsTracked, 1), which silently relabelled the total as a
@@ -2634,13 +2685,24 @@ public class BossTrackerPanel extends PluginPanel
 			JLabel gpPerKillLabel = new JLabel(htmlLabel("GP/Kill: ",
 				kills > 0 ? GpFormat.compact(totalGp / kills) : "N/A"));
 			JLabel totalGpLabel = new JLabel(htmlLabel("Total GP: ", GpFormat.compact(totalGp)));
+			totalGpLabel.setToolTipText(earnedTooltip(null, totalGpNow));
+			if (kills > 0)
+			{
+				gpPerKillLabel.setToolTipText(earnedTooltip(null, totalGpNow / kills));
+			}
 			if (boss.isRaid() && hasUniques(boss, lootMap, priceCache::getPrice, teammateUniques))
 			{
-				double afterSplits = totalGp + lifetimeSplitAdjustment(boss);
+				double afterSplits = totalGp + lifetimeSplitAdjustment(boss, true);
+				double afterSplitsNow = totalGpNow + lifetimeSplitAdjustment(boss, false);
 				JLabel splitGpPerKillLabel = new JLabel(htmlLabel("Split GP/Kill: ",
 					kills > 0 ? GpFormat.compact(afterSplits / kills) : "N/A"));
 				JLabel afterSplitsLabel = new JLabel(htmlLabel("After Splits: ", GpFormat.compact(afterSplits)));
-				afterSplitsLabel.setToolTipText("After your uniques' splits (less GE tax on split items) and your shares of teammates' uniques");
+				afterSplitsLabel.setToolTipText(earnedTooltip(
+					"After your uniques' splits (less GE tax on split items) and your shares of teammates' uniques", afterSplitsNow));
+				if (kills > 0)
+				{
+					splitGpPerKillLabel.setToolTipText(earnedTooltip(null, afterSplitsNow / kills));
+				}
 				detailPanel.add(createStatsPanel(gpPerKillLabel, totalGpLabel, splitGpPerKillLabel, afterSplitsLabel));
 			}
 			else
@@ -2651,18 +2713,17 @@ public class BossTrackerPanel extends PluginPanel
 
 			// Highest value first, like the session and History grids.
 			List<Map.Entry<Integer, Integer>> items = new ArrayList<>(shownLoot.entrySet());
-			items.sort(Comparator.comparingDouble((Map.Entry<Integer, Integer> item) ->
-				(double) priceCache.getPrice(item.getKey()) * item.getValue()).reversed());
+			items.sort(Comparator.comparingDouble((Map.Entry<Integer, Integer> item) -> earnedByItem.get(item.getKey())).reversed());
 
-			Map<Integer, Double> givenAwayByItem = boss.isRaid() ? lifetimeGivenAwayByItem(boss) : Collections.emptyMap();
+			Map<Integer, Double> givenAwayByItem = boss.isRaid() ? lifetimeGivenAwayByItem(boss, true) : Collections.emptyMap();
 			JPanel lootGrid = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
 			lootGrid.setOpaque(false);
 			for (Map.Entry<Integer, Integer> item : items)
 			{
 				JLabel itemLabel = new JLabel();
 				itemLabel.setHorizontalAlignment(SwingConstants.CENTER);
-				double value = (double) priceCache.getPrice(item.getKey()) * item.getValue();
-				String tooltip = buildLootTooltip(item.getKey(), item.getValue(), value);
+				double value = earnedByItem.get(item.getKey());
+				String tooltip = buildLootTooltip(item.getKey(), item.getValue(), Math.round(value / item.getValue()), value, true);
 				Double givenAway = givenAwayByItem.get(item.getKey());
 				if (givenAway != null)
 				{
@@ -2686,7 +2747,7 @@ public class BossTrackerPanel extends PluginPanel
 			{
 				detailPanel.add(Box.createRigidArea(new Dimension(0, 8)));
 				detailPanel.add(buildExtraLootSection(extra.title, extra.loot, extra.countKey, extra.count, "Total GP",
-					priceCache::getPrice));
+					(itemId, quantity) -> extra.earned.value(itemId, quantity, priceCache.getPrice(itemId)), true));
 			}
 		}
 
@@ -2723,34 +2784,60 @@ public class BossTrackerPanel extends PluginPanel
 		final String countKey;
 		final int count;
 		final Map<Integer, Integer> loot;
+		final EarnedValues earned;
 
-		LookupExtraLoot(String title, String countKey, int count, Map<Integer, Integer> loot)
+		LookupExtraLoot(String title, String countKey, int count, Map<Integer, Integer> loot, EarnedValues earned)
 		{
 			this.title = title;
 			this.countKey = countKey;
 			this.count = count;
 			this.loot = loot;
+			this.earned = earned;
 		}
 	}
 
 	/** The sections a boss has loot in, titled as on the Session tab, in the same order. */
-	private static List<LookupExtraLoot> lookupExtraLoot(BossLoot loot)
+	private List<LookupExtraLoot> lookupExtraLoot(Boss boss, BossLoot loot)
 	{
 		List<LookupExtraLoot> extras = new ArrayList<>();
-		addLookupExtra(extras, "Minion Loot", "Minion Kills", loot.getMinionKills(), loot.getMinionItemQuantities());
-		addLookupExtra(extras, "Perfect Kill Bonus", "Perfect Kills", loot.getPerfectKills(), loot.getPerfectBonusItemQuantities());
-		addLookupExtra(extras, "Cache Loot", "Caches Opened", loot.getCachesOpened(), loot.getCacheItemQuantities());
-		addLookupExtra(extras, "Supplies", "Supply Drops", loot.getSupplyDrops(), loot.getSupplyItemQuantities());
+		addLookupExtra(extras, boss, "Minion Loot", "Minion Kills", loot.getMinionKills(), loot.getMinionItemQuantities(),
+			SessionHistoryEntry::getMinionLootItemQuantities, lootTracker.getSessionMinionLoot());
+		addLookupExtra(extras, boss, "Perfect Kill Bonus", "Perfect Kills", loot.getPerfectKills(), loot.getPerfectBonusItemQuantities(),
+			SessionHistoryEntry::getPerfectBonusItemQuantities, lootTracker.getSessionPerfectBonusLoot());
+		addLookupExtra(extras, boss, "Cache Loot", "Caches Opened", loot.getCachesOpened(), loot.getCacheItemQuantities(),
+			SessionHistoryEntry::getCacheLootItemQuantities, lootTracker.getSessionCacheLoot());
+		addLookupExtra(extras, boss, "Supplies", "Supply Drops", loot.getSupplyDrops(), loot.getSupplyItemQuantities(),
+			SessionHistoryEntry::getSupplyItemQuantities, lootTracker.getSessionSupplyLoot());
 		return extras;
 	}
 
-	private static void addLookupExtra(List<LookupExtraLoot> extras, String title, String countKey, int count,
-		Map<Integer, Integer> loot)
+	private void addLookupExtra(List<LookupExtraLoot> extras, Boss boss, String title, String countKey, int count,
+		Map<Integer, Integer> loot, Function<SessionHistoryEntry, Map<Integer, Integer>> sessionLoot, Map<Integer, Integer> liveLoot)
 	{
 		if (loot != null && !loot.isEmpty())
 		{
-			extras.add(new LookupExtraLoot(title, countKey, count, loot));
+			extras.add(new LookupExtraLoot(title, countKey, count, loot, earnedValues(boss, sessionLoot, liveLoot)));
 		}
+	}
+
+	/**
+	 * The prices one kind of a boss's all-time loot dropped at, from its saved sessions and the
+	 * running one, whose loot is already in the all-time total.
+	 */
+	private EarnedValues earnedValues(Boss boss, Function<SessionHistoryEntry, Map<Integer, Integer>> sessionLoot,
+		Map<Integer, Integer> liveLoot)
+	{
+		EarnedValues earned = new EarnedValues();
+		for (SessionHistoryEntry entry : historyForBoss(boss))
+		{
+			earned.add(sessionLoot.apply(entry), entry.getItemPricesAtDrop());
+		}
+		BossSession live = sessionManager.getSession();
+		if (live != null && live.getBoss() == boss)
+		{
+			earned.add(liveLoot, lootTracker.getSessionDropPrices());
+		}
+		return earned;
 	}
 
 	/** Switches the boss search between one grid of all its loot and a grid per section. */
@@ -4008,13 +4095,27 @@ public class BossTrackerPanel extends PluginPanel
 	private JPanel buildExtraLootSection(String title, Map<Integer, Integer> extraLoot, String killsKey, int kills,
 		String gpKey, IntToLongFunction price)
 	{
+		return buildExtraLootSection(title, extraLoot, killsKey, kills, gpKey,
+			(itemId, quantity) -> (double) price.applyAsLong(itemId) * quantity, false);
+	}
+
+	/**
+	 * @param itemValue what an item's quantity here is worth, given its ID and quantity
+	 * @param showWorthNow whether those are values from when they dropped, so today's worth is
+	 * added on hover
+	 */
+	private JPanel buildExtraLootSection(String title, Map<Integer, Integer> extraLoot, String killsKey, int kills,
+		String gpKey, ToDoubleBiFunction<Integer, Integer> itemValue, boolean showWorthNow)
+	{
 		Map<Integer, Double> valueByItem = new LinkedHashMap<>();
 		double totalGp = 0;
+		double totalGpNow = 0;
 		for (Map.Entry<Integer, Integer> item : extraLoot.entrySet())
 		{
-			double value = (double) price.applyAsLong(item.getKey()) * item.getValue();
+			double value = itemValue.applyAsDouble(item.getKey(), item.getValue());
 			valueByItem.put(item.getKey(), value);
 			totalGp += value;
+			totalGpNow += (double) priceCache.getPrice(item.getKey()) * item.getValue();
 		}
 		List<Integer> sortedItemIds = new ArrayList<>(valueByItem.keySet());
 		sortedItemIds.sort((a, b) -> Double.compare(valueByItem.get(b), valueByItem.get(a)));
@@ -4041,6 +4142,10 @@ public class BossTrackerPanel extends PluginPanel
 		statsRow.setOpaque(false);
 		JLabel killsLabel = new JLabel(htmlLabelStacked(killsKey, String.valueOf(kills), "left"));
 		JLabel totalGpLabel = new JLabel(htmlLabelStacked(gpKey, GpFormat.exact(totalGp), "right"));
+		if (showWorthNow)
+		{
+			totalGpLabel.setToolTipText(earnedTooltip(null, totalGpNow));
+		}
 		killsLabel.setFont(FontManager.getRunescapeSmallFont());
 		totalGpLabel.setFont(FontManager.getRunescapeSmallFont());
 		killsLabel.setHorizontalAlignment(SwingConstants.LEFT);
@@ -4057,7 +4162,8 @@ public class BossTrackerPanel extends PluginPanel
 			int quantity = extraLoot.get(itemId);
 			JLabel itemLabel = new JLabel();
 			itemLabel.setHorizontalAlignment(SwingConstants.CENTER);
-			itemLabel.setToolTipText(buildLootTooltip(itemId, quantity, price.applyAsLong(itemId), valueByItem.get(itemId)));
+			double value = valueByItem.get(itemId);
+			itemLabel.setToolTipText(buildLootTooltip(itemId, quantity, Math.round(value / quantity), value, showWorthNow));
 			itemManager.getImage(itemId, quantity, quantity > 1).addTo(itemLabel);
 
 			JPanel slot = new JPanel(new BorderLayout());
