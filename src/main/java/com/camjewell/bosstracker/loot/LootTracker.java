@@ -138,6 +138,8 @@ public class LootTracker
 
 	private final UniqueKillCounts uniqueKillCounts = new UniqueKillCounts();
 
+	private final SessionKills sessionKills = new SessionKills();
+
 	@Getter
 	private int lifetimePerfectKills;
 
@@ -192,6 +194,7 @@ public class LootTracker
 		sessionSupplyDrops = 0;
 		sessionDropPrices.clear();
 		uniqueKillCounts.clearDrops();
+		sessionKills.clear();
 		trackedBoss = null;
 		ensureLoaded(boss);
 	}
@@ -246,6 +249,16 @@ public class LootTracker
 	public void onKillCount(Boss boss, int killCount)
 	{
 		uniqueKillCounts.onKillCount(boss, killCount, Instant.now());
+		sessionKills.onKillCount(boss, killCount);
+	}
+
+	/**
+	 * This session's boss loot one kill at a time, oldest first, for the panel's By Kill view.
+	 * Kills from before the session was resumed aren't listed: History keeps only totals.
+	 */
+	public List<KillLoot> getSessionKills()
+	{
+		return sessionKills.list();
 	}
 
 	/** Each of this session's uniques' kill counts, saved with the session in History. */
@@ -438,6 +451,7 @@ public class LootTracker
 				uniqueKillCounts.onUnique(sessionBoss, stack.getId(), now);
 			}
 		}
+		sessionKills.onBossLoot(sessionBoss, bossItems, client.getTickCount(), now);
 		if (!bonusItems.isEmpty())
 		{
 			recordPerfectBonus(sessionBoss, bonusItems);
@@ -632,6 +646,7 @@ public class LootTracker
 		sessionLoot.merge(petItemId, 1, Integer::sum);
 		lifetimeLoot.merge(petItemId, 1, Integer::sum);
 		uniqueKillCounts.onUnique(boss, petItemId, Instant.now());
+		sessionKills.onPet(petItemId, client.getTickCount());
 		version++;
 		goalManager.onLootChanged(boss, getGoalLoot());
 		persistLoot(boss, Collections.singletonList(new ItemStack(petItemId, 1)));

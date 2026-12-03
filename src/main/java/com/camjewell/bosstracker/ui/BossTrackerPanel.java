@@ -10,6 +10,7 @@ import com.camjewell.bosstracker.history.LootSummary;
 import com.camjewell.bosstracker.history.SessionHistoryManager;
 import com.camjewell.bosstracker.lookup.BossLookupManager;
 import com.camjewell.bosstracker.loot.DropTables;
+import com.camjewell.bosstracker.loot.KillLoot;
 import com.camjewell.bosstracker.loot.LootBossMatcher;
 import com.camjewell.bosstracker.loot.NotableDrops;
 import com.camjewell.bosstracker.loot.PerfectKillLoot;
@@ -138,6 +139,10 @@ public class BossTrackerPanel extends PluginPanel
 	private static final int LOOT_GRID_COLUMNS = 5;
 	private static final DateTimeFormatter HISTORY_DATE_FORMAT = DateTimeFormatter.ofPattern("MMM d, HH:mm")
 		.withZone(ZoneId.systemDefault());
+	private static final DateTimeFormatter KILL_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
+		.withZone(ZoneId.systemDefault());
+	/** By Kill lists this many of the newest kills; older ones fold into the Earlier Loot card. */
+	private static final int MAX_KILL_CARDS = 50;
 	private static final DateTimeFormatter HISTORY_DAY_FORMAT = DateTimeFormatter.ofPattern("EEE, MMM d")
 		.withZone(ZoneId.systemDefault());
 	private static final String ALL_BOSSES = "All bosses";
@@ -197,6 +202,8 @@ public class BossTrackerPanel extends PluginPanel
 	/** The Loot heading itself: selected while the grids are collapsed. */
 	private final JToggleButton lootCollapseButton = createHeadingToggle("Loot");
 	private final JToggleButton showIgnoredLootButton = createChipToggle("Show Ignored");
+	/** Lists the running session's loot one kill at a time instead of as one grid. */
+	private final JToggleButton lootByKillButton = createChipToggle("By Kill");
 	private final StatTile lootGpPerKillLabel = new StatTile("GP/Kill", "N/A");
 	private final StatTile lootGpPerHourLabel = new StatTile("GP/Hr", "N/A");
 	private final StatTile lootTotalGpLabel = new StatTile("Total GP", "N/A");
@@ -210,6 +217,10 @@ public class BossTrackerPanel extends PluginPanel
 	private BossSession lastRenderedTeammateSession;
 	private List<TeammateUnique> lastRenderedTeammateUniques;
 	private final JPanel lootGridPanel = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
+	/** By Kill's cards, shown in place of lootGridPanel. */
+	private final JPanel lootKillsPanel = new JPanel(new PanelStyle.RowsLayout(0));
+	/** The boss's own loot, either view; the Loot heading collapses it. */
+	private final JPanel lootBodyPanel = new JPanel(new PanelStyle.RowsLayout(0));
 	private final ExtraLootSection minionSection = new ExtraLootSection();
 	private final ExtraLootSection perfectBonusSection = new ExtraLootSection();
 	private final ExtraLootSection cacheSection = new ExtraLootSection();
@@ -217,6 +228,7 @@ public class BossTrackerPanel extends PluginPanel
 	private int lastRenderedLootVersion = -1;
 	private boolean lastRenderedLootAllTime;
 	private boolean lastRenderedLootShowIgnored;
+	private boolean lastRenderedLootByKill;
 	private Boss lastRenderedLootBoss;
 
 	private final TabButton sessionTabButton = new TabButton("Session");
@@ -1269,7 +1281,7 @@ public class BossTrackerPanel extends PluginPanel
 		lootCollapseButton.addActionListener(e ->
 		{
 			boolean collapsed = lootCollapseButton.isSelected();
-			lootGridPanel.setVisible(!collapsed);
+			lootBodyPanel.setVisible(!collapsed);
 			minionSection.grid.setVisible(!collapsed);
 			perfectBonusSection.grid.setVisible(!collapsed);
 			cacheSection.grid.setVisible(!collapsed);
@@ -1278,6 +1290,8 @@ public class BossTrackerPanel extends PluginPanel
 			sessionViewPanel.repaint();
 		});
 		showIgnoredLootButton.addActionListener(e -> refresh());
+		lootByKillButton.setToolTipText("List this session's loot one kill at a time, newest first");
+		lootByKillButton.addActionListener(e -> refresh());
 
 		JPanel headerPanel = new JPanel(new BorderLayout(0, 4));
 		headerPanel.setOpaque(false);
@@ -1293,11 +1307,21 @@ public class BossTrackerPanel extends PluginPanel
 		statsRows.add(StatTile.row(lootGpPerHourLabel, lootGpPerKillLabel, lootTotalGpLabel), BorderLayout.NORTH);
 		statsRows.add(lootSplitRow, BorderLayout.SOUTH);
 
-		headerPanel.add(PanelStyle.sectionHeader(lootCollapseButton, showIgnoredLootButton), BorderLayout.NORTH);
+		JPanel lootChips = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+		lootChips.setOpaque(false);
+		lootChips.add(lootByKillButton);
+		lootChips.add(showIgnoredLootButton);
+		headerPanel.add(PanelStyle.sectionHeader(lootCollapseButton, lootChips), BorderLayout.NORTH);
 		headerPanel.add(statsRows, BorderLayout.SOUTH);
 
 		lootGridPanel.setOpaque(false);
 		lootGridPanel.setBorder(new EmptyBorder(8, 0, 4, 0));
+		lootKillsPanel.setOpaque(false);
+		lootKillsPanel.setBorder(new EmptyBorder(8, 0, 4 - PanelStyle.CARD_GAP, 0));
+		lootKillsPanel.setVisible(false);
+		lootBodyPanel.setOpaque(false);
+		lootBodyPanel.add(lootGridPanel);
+		lootBodyPanel.add(lootKillsPanel);
 
 		// Minion drops (God Wars bodyguards), perfect-kill bonus loot (Desert Treasure II bosses)
 		// and opened caches (a Frozen cache) sit under the boss's own loot, each hidden for
@@ -1318,7 +1342,7 @@ public class BossTrackerPanel extends PluginPanel
 		extraSections.add(liveTeammateHolder, BorderLayout.SOUTH);
 
 		wrapper.add(headerPanel, BorderLayout.NORTH);
-		wrapper.add(lootGridPanel, BorderLayout.CENTER);
+		wrapper.add(lootBodyPanel, BorderLayout.CENTER);
 		wrapper.add(extraSections, BorderLayout.SOUTH);
 		return wrapper;
 	}
@@ -1337,6 +1361,9 @@ public class BossTrackerPanel extends PluginPanel
 				lootGridPanel.removeAll();
 				lootGridPanel.revalidate();
 				lootGridPanel.repaint();
+				lootKillsPanel.removeAll();
+				lootKillsPanel.revalidate();
+				lootKillsPanel.repaint();
 				minionSection.panel.setVisible(false);
 				perfectBonusSection.panel.setVisible(false);
 				cacheSection.panel.setVisible(false);
@@ -1384,20 +1411,36 @@ public class BossTrackerPanel extends PluginPanel
 		refreshLiveTeammateSection(display);
 
 		boolean showIgnored = showIgnoredLootButton.isSelected();
+		// By Kill is the running session's alone: the all-time totals have no kills to list.
+		lootByKillButton.setVisible(!allTime);
+		boolean byKill = !allTime && lootByKillButton.isSelected();
 		int version = lootTracker.getVersion();
 		if (version == lastRenderedLootVersion && allTime == lastRenderedLootAllTime
-			&& showIgnored == lastRenderedLootShowIgnored && display.getBoss() == lastRenderedLootBoss)
+			&& showIgnored == lastRenderedLootShowIgnored && byKill == lastRenderedLootByKill
+			&& display.getBoss() == lastRenderedLootBoss)
 		{
 			return;
 		}
 		lastRenderedLootVersion = version;
 		lastRenderedLootAllTime = allTime;
 		lastRenderedLootShowIgnored = showIgnored;
+		lastRenderedLootByKill = byKill;
 		lastRenderedLootBoss = display.getBoss();
 
 		// Splits are set on the running session's own drops, not the all-time totals.
 		BossSession splitSession = !allTime && raid && display == sessionManager.getSession() ? display : null;
-		populateLootGrid(lootGridPanel, lootMap, showIgnored, splitSession);
+		lootGridPanel.setVisible(!byKill);
+		lootKillsPanel.setVisible(byKill);
+		if (byKill)
+		{
+			lootGridPanel.removeAll();
+			populateKillCards(lootMap, showIgnored, splitSession);
+		}
+		else
+		{
+			lootKillsPanel.removeAll();
+			populateLootGrid(lootGridPanel, lootMap, showIgnored, splitSession);
+		}
 
 		Boss boss = display.getBoss();
 		refreshExtraSection(minionSection, LootBossMatcher.hasMinions(boss), "Minion Loot", "Minion Kills",
@@ -1412,6 +1455,88 @@ public class BossTrackerPanel extends PluginPanel
 		refreshExtraSection(supplySection, SupplyDrops.hasSupplies(boss), "Supplies", "Supply Drops",
 			allTime ? lootTracker.getLifetimeSupplyLoot() : lootTracker.getSessionSupplyLoot(),
 			allTime ? lootTracker.getLifetimeSupplyDrops() : lootTracker.getSessionSupplyDrops(), showIgnored);
+	}
+
+	/**
+	 * By Kill: a card per kill, newest first, each with its kill count, when it dropped, its
+	 * value and its own grid. Whatever of {@code sessionLoot} the cards don't list (kills from
+	 * before the session was resumed, or past the newest {@link #MAX_KILL_CARDS}) goes in one
+	 * Earlier Loot card at the bottom, so the cards always add up to the session's total.
+	 */
+	private void populateKillCards(Map<Integer, Integer> sessionLoot, boolean showIgnored, BossSession splitSession)
+	{
+		lootKillsPanel.removeAll();
+
+		List<KillLoot> kills = lootTracker.getSessionKills();
+		Map<Integer, Integer> unlisted = new HashMap<>(sessionLoot);
+		int listed = 0;
+		for (int i = kills.size() - 1; i >= 0 && listed < MAX_KILL_CARDS; i--, listed++)
+		{
+			KillLoot kill = kills.get(i);
+			kill.getItems().forEach((itemId, quantity) -> unlisted.merge(itemId, -quantity, Integer::sum));
+			String title = kill.getKillCount() > 0 ? "KC " + String.format("%,d", kill.getKillCount()) : "Kill";
+			lootKillsPanel.add(buildKillCard(title, KILL_TIME_FORMAT.format(kill.getTime()), null,
+				kill.getItems(), showIgnored, splitSession));
+		}
+		unlisted.values().removeIf(quantity -> quantity <= 0);
+		if (!unlisted.isEmpty())
+		{
+			lootKillsPanel.add(buildKillCard("Earlier Loot", null,
+				"This session's loot from kills not listed above: those from before it was resumed, and any past the latest "
+					+ MAX_KILL_CARDS, unlisted, showIgnored, splitSession));
+		}
+		if (lootKillsPanel.getComponentCount() == 0)
+		{
+			JLabel none = new JLabel("No loot yet");
+			none.setFont(FontManager.getRunescapeSmallFont());
+			none.setForeground(PanelStyle.MUTED);
+			none.setBorder(new EmptyBorder(0, 0, PanelStyle.CARD_GAP, 0));
+			lootKillsPanel.add(none);
+		}
+
+		lootKillsPanel.revalidate();
+		lootKillsPanel.repaint();
+	}
+
+	/**
+	 * @param when shown muted after the title, or null
+	 * @param tooltip the title's hover text, or null
+	 */
+	private JComponent buildKillCard(String title, String when, String tooltip, Map<Integer, Integer> items,
+		boolean showIgnored, BossSession splitSession)
+	{
+		Card card = new Card(new BorderLayout(0, 6), new Insets(6, 6, 6, 6), PanelStyle.CARD_GAP);
+
+		double value = 0;
+		for (Map.Entry<Integer, Integer> item : items.entrySet())
+		{
+			value += (double) priceCache.getPrice(item.getKey()) * item.getValue();
+		}
+
+		JLabel titleLabel = new JLabel(when == null ? title
+			: "<html>" + title + " <font color='" + PanelStyle.hex(PanelStyle.SUBTLE) + "'>" + when + "</font></html>");
+		titleLabel.setForeground(PanelStyle.TEXT);
+		titleLabel.setToolTipText(tooltip);
+		JLabel valueLabel = new JLabel(GpFormat.compact(value));
+		valueLabel.setForeground(PanelStyle.MUTED);
+		valueLabel.setToolTipText(GpFormat.exact(value) + " gp");
+
+		JPanel header = new JPanel(new BorderLayout(6, 0));
+		header.setOpaque(false);
+		header.setBorder(new EmptyBorder(0, 2, 0, 2));
+		header.add(titleLabel, BorderLayout.WEST);
+		header.add(valueLabel, BorderLayout.EAST);
+		card.add(header, BorderLayout.NORTH);
+
+		JPanel grid = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
+		grid.setOpaque(false);
+		populateLootGrid(grid, items, showIgnored, splitSession);
+		// A kill of only ignored items keeps its card, so the kill counts don't skip.
+		if (grid.getComponentCount() > 0)
+		{
+			card.add(grid, BorderLayout.CENTER);
+		}
+		return card;
 	}
 
 	/**
