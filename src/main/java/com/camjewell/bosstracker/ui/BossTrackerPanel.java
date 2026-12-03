@@ -40,10 +40,12 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -78,6 +80,7 @@ import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
+import javax.swing.Icon;
 import javax.swing.JComboBox;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
@@ -100,9 +103,7 @@ import javax.swing.ScrollPaneConstants;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
-import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
-import javax.swing.border.LineBorder;
 import javax.swing.border.MatteBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -115,12 +116,10 @@ import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.IconTextField;
-import net.runelite.client.ui.components.PluginErrorPanel;
 import net.runelite.client.ui.components.ProgressBar;
 import net.runelite.client.util.AsyncBufferedImage;
 import net.runelite.client.util.ColorUtil;
 import net.runelite.client.util.ImageUtil;
-import net.runelite.client.util.SwingUtil;
 import net.runelite.http.api.item.ItemPrice;
 
 /**
@@ -132,11 +131,9 @@ import net.runelite.http.api.item.ItemPrice;
 public class BossTrackerPanel extends PluginPanel
 {
 	private static final String HTML_LABEL_TEMPLATE = "<html><body style='color:%s'>%s<span style='color:white'>%s</span></body></html>";
-	private static final String HTML_LABEL_STACKED_TEMPLATE =
-		"<html><body style='color:%s; text-align:%s'>%s<br><span style='color:white'>%s</span></body></html>";
-	private static final Color ACTIVE_COLOR = new Color(71, 226, 12);
-	private static final Color PAUSED_COLOR = new Color(227, 160, 27);
-	private static final Color ENDED_COLOR = new Color(187, 187, 187);
+	private static final Color ACTIVE_COLOR = PanelStyle.ACTIVE;
+	private static final Color PAUSED_COLOR = PanelStyle.PAUSED;
+	private static final Color ENDED_COLOR = PanelStyle.ENDED;
 
 	private static final int LOOT_GRID_COLUMNS = 5;
 	private static final DateTimeFormatter HISTORY_DATE_FORMAT = DateTimeFormatter.ofPattern("MMM d, HH:mm")
@@ -166,45 +163,48 @@ public class BossTrackerPanel extends PluginPanel
 	private final JLabel bossIconLabel = new JLabel();
 	private final JLabel bossNameLabel = new JLabel("No Session");
 	private final JLabel sessionSlayerIconLabel = new JLabel();
-	private final JLabel kphLabel = new JLabel(htmlLabel("KPH: ", "N/A"));
-	private final JLabel killsLabel = new JLabel(htmlLabel("Kills: ", "N/A"));
-	private final JLabel avgKillLabel = new JLabel(htmlLabel("Average Kill: ", "N/A"));
-	private final JLabel fastestKillLabel = new JLabel(htmlLabel("Fastest Kill: ", "N/A"));
-	private final JLabel idleTimeLabel = new JLabel(htmlLabel("Idle Time: ", "N/A"));
-	private final JLabel teamDeathsLabel = new JLabel(htmlLabel("Team Deaths: ", "N/A"));
+	/** "Active", "Paused" or "Ended" beside a coloured dot, under the boss's name. */
+	private final JLabel sessionStatusLabel = new JLabel();
+	private final StatRow kphLabel = new StatRow("KPH: ", "N/A");
+	private final StatRow killsLabel = new StatRow("Kills: ", "N/A");
+	private final StatRow avgKillLabel = new StatRow("Average Kill: ", "N/A");
+	private final StatRow fastestKillLabel = new StatRow("Fastest Kill: ", "N/A");
+	private final StatRow idleTimeLabel = new StatRow("Idle Time: ", "N/A");
+	private final StatRow teamDeathsLabel = new StatRow("Team Deaths: ", "N/A");
 	private final JPanel sessionInfoSection = new JPanel();
-	private final JLabel sessionTimeLabel = new JLabel(htmlLabel("Session Time: ", "N/A"));
-	private final JLabel tripLabel = new JLabel(htmlLabel("Trip: ", "N/A"));
-	private final JLabel killsPerTripLabel = new JLabel(htmlLabel("Kills/Trip: ", "N/A"));
+	private final StatRow sessionTimeLabel = new StatRow("Session Time: ", "N/A");
+	private final StatRow tripLabel = new StatRow("Trip: ", "N/A");
+	private final StatRow killsPerTripLabel = new StatRow("Kills/Trip: ", "N/A");
 
 	private final JButton pauseResumeButton = new JButton("Pause");
 	private final JButton calcModeButton = new JButton("Actual");
 	private final JButton endSessionButton = new JButton("End Session");
 	private final JButton sessionNotesButton = new JButton("Notes");
 
-	private final JPanel goalsPanel = new JPanel(new BorderLayout());
+	private final Card goalsPanel = new Card(new BorderLayout(0, 4), new Insets(8, 8, 8, 8), 0);
 	private final JLabel goalIconLabel = new JLabel();
-	private final JLabel goalKphLabel = new JLabel(htmlLabel("KPH: ", "N/A"));
-	private final JLabel goalTtgLabel = new JLabel(htmlLabel("TTG: ", "N/A"));
-	private final JLabel goalKillsDoneLabel = new JLabel(htmlLabel("Kills Done: ", "N/A"));
-	private final JLabel goalKillsLeftLabel = new JLabel(htmlLabel("Kills Left: ", "N/A"));
+	private final StatRow goalKphLabel = new StatRow("KPH: ", "N/A");
+	private final StatRow goalTtgLabel = new StatRow("TTG: ", "N/A");
+	private final StatRow goalKillsDoneLabel = new StatRow("Kills Done: ", "N/A");
+	private final StatRow goalKillsLeftLabel = new StatRow("Kills Left: ", "N/A");
 	private final ProgressBar goalProgressBar = new ProgressBar();
-	private final JLabel goalLootLabel = new JLabel(htmlLabel("Loot Goal: ", "N/A"));
+	private final StatRow goalLootLabel = new StatRow("Loot Goal: ", "N/A");
 	/** One label per item goal, below the loot goal. */
-	private final JPanel goalItemsPanel = new JPanel(new GridLayout(0, 1));
+	private final JPanel goalItemsPanel = new JPanel(new PanelStyle.RowsLayout(3));
 	private final SpinnerNumberModel goalStartKcModel = new SpinnerNumberModel(0, 0, 10_000_000, 1);
 	private final SpinnerNumberModel goalEndKcModel = new SpinnerNumberModel(0, 0, 10_000_000, 5);
 
-	private final JToggleButton lootCollapseButton = createDarkToggleButton("Loot ▾");
-	private final JToggleButton showIgnoredLootButton = createDarkToggleButton("Show Ignored");
-	private final JLabel lootGpPerKillLabel = new JLabel(htmlLabelStacked("GP/Kill", "N/A"));
-	private final JLabel lootGpPerHourLabel = new JLabel(htmlLabelStacked("GP/Hr", "N/A"));
-	private final JLabel lootTotalGpLabel = new JLabel(htmlLabelStacked("Total GP", "N/A", "right"));
+	/** The Loot heading itself: selected while the grids are collapsed. */
+	private final JToggleButton lootCollapseButton = createHeadingToggle("Loot");
+	private final JToggleButton showIgnoredLootButton = createChipToggle("Show Ignored");
+	private final StatTile lootGpPerKillLabel = new StatTile("GP/Kill", "N/A");
+	private final StatTile lootGpPerHourLabel = new StatTile("GP/Hr", "N/A");
+	private final StatTile lootTotalGpLabel = new StatTile("Total GP", "N/A");
 	/** Raids only: the same three values once uniques are split with the group. */
-	private final JPanel lootSplitRow = new JPanel(new GridLayout(1, 3));
-	private final JLabel lootSplitGpPerHourLabel = new JLabel();
-	private final JLabel lootSplitGpPerKillLabel = new JLabel();
-	private final JLabel lootAfterSplitsLabel = new JLabel();
+	private final StatTile lootSplitGpPerHourLabel = new StatTile("Split GP/Hr", "N/A");
+	private final StatTile lootSplitGpPerKillLabel = new StatTile("Split GP/Kill", "N/A");
+	private final StatTile lootAfterSplitsLabel = new StatTile("After Splits", "N/A");
+	private final JPanel lootSplitRow = StatTile.row(lootSplitGpPerHourLabel, lootSplitGpPerKillLabel, lootAfterSplitsLabel);
 	/** Raids only: the running session's teammate uniques, rebuilt when that list changes. */
 	private final JPanel liveTeammateHolder = new JPanel(new BorderLayout());
 	private BossSession lastRenderedTeammateSession;
@@ -219,9 +219,9 @@ public class BossTrackerPanel extends PluginPanel
 	private boolean lastRenderedLootShowIgnored;
 	private Boss lastRenderedLootBoss;
 
-	private final JToggleButton sessionTabButton = createDarkToggleButton("Session");
-	private final JToggleButton historyTabButton = createDarkToggleButton("History");
-	private final JToggleButton searchToggleButton = new JToggleButton(SEARCH_ICON);
+	private final TabButton sessionTabButton = new TabButton("Session");
+	private final TabButton historyTabButton = new TabButton("History");
+	private final TabButton searchToggleButton = new TabButton(SEARCH_ICON);
 	private final CardLayout viewCardLayout = new CardLayout();
 
 	/**
@@ -325,11 +325,10 @@ public class BossTrackerPanel extends PluginPanel
 		sessionViewPanel.setLayout(new BoxLayout(sessionViewPanel, BoxLayout.Y_AXIS));
 		sessionViewPanel.setOpaque(false);
 		sessionViewPanel.add(buildBossInfoPanel());
-		sessionViewPanel.add(Box.createRigidArea(new Dimension(0, 14)));
+		sessionViewPanel.add(Box.createRigidArea(new Dimension(0, PanelStyle.SECTION_GAP)));
 		sessionViewPanel.add(buildBossGoalsPanel());
-		sessionViewPanel.add(Box.createRigidArea(new Dimension(0, 14)));
+		sessionViewPanel.add(Box.createRigidArea(new Dimension(0, PanelStyle.SECTION_GAP)));
 		sessionViewPanel.add(buildLootPanel());
-		sessionViewPanel.add(buildPauseAndResumeButtons());
 		sessionViewPanel.add(buildSessionEndButton());
 
 		historyViewPanel.setLayout(new BoxLayout(historyViewPanel, BoxLayout.Y_AXIS));
@@ -356,7 +355,6 @@ public class BossTrackerPanel extends PluginPanel
 		sidePanel.setOpaque(false);
 		sidePanel.setLayout(new BoxLayout(sidePanel, BoxLayout.Y_AXIS));
 		sidePanel.add(buildTitlePanel());
-		sidePanel.add(Box.createRigidArea(new Dimension(0, 5)));
 		sidePanel.add(buildViewTabButtons());
 		sidePanel.add(viewContainer);
 
@@ -416,28 +414,26 @@ public class BossTrackerPanel extends PluginPanel
 
 	private JPanel buildViewTabButtons()
 	{
-		JPanel row = new JPanel(new BorderLayout(4, 0));
+		JPanel row = new JPanel(new BorderLayout(0, 0));
 		row.setOpaque(false);
-		row.setBorder(new EmptyBorder(0, 0, 4, 0));
+		row.setBorder(new EmptyBorder(0, 0, PanelStyle.SECTION_GAP, 0));
 
-		JPanel tabRow = new JPanel(new GridLayout(1, 2, 2, 0));
+		JPanel tabRow = new JPanel(new GridLayout(1, 2, 0, 0));
 		tabRow.setOpaque(false);
 
 		ButtonGroup group = new ButtonGroup();
 		group.add(sessionTabButton);
 		group.add(historyTabButton);
 		sessionTabButton.setSelected(true);
-		styleButton(sessionTabButton);
-		styleButton(historyTabButton);
 
 		sessionTabButton.addActionListener(e ->
 		{
-			searchToggleButton.setSelected(false);
+			setSearchShown(false);
 			viewCardLayout.show(viewContainer, "session");
 		});
 		historyTabButton.addActionListener(e ->
 		{
-			searchToggleButton.setSelected(false);
+			setSearchShown(false);
 			viewCardLayout.show(viewContainer, "history");
 			historyManager.reload();
 		});
@@ -445,13 +441,10 @@ public class BossTrackerPanel extends PluginPanel
 		tabRow.add(sessionTabButton);
 		tabRow.add(historyTabButton);
 
-		SwingUtil.removeButtonDecorations(searchToggleButton);
-		searchToggleButton.setOpaque(false);
-		searchToggleButton.setContentAreaFilled(false);
-		searchToggleButton.setPreferredSize(new Dimension(24, 24));
 		searchToggleButton.setToolTipText("Look up a boss's all-time stats, or find sessions by item or date");
 		searchToggleButton.addActionListener(e ->
 		{
+			setSearchShown(searchToggleButton.isSelected());
 			viewCardLayout.show(viewContainer, searchToggleButton.isSelected() ? "search"
 				: (sessionTabButton.isSelected() ? "session" : "history"));
 			if (searchToggleButton.isSelected())
@@ -464,6 +457,14 @@ public class BossTrackerPanel extends PluginPanel
 		row.add(tabRow, BorderLayout.CENTER);
 		row.add(searchToggleButton, BorderLayout.EAST);
 		return row;
+	}
+
+	/** Underlines the search tab instead of Session or History while the search covers them. */
+	private void setSearchShown(boolean shown)
+	{
+		searchToggleButton.setSelected(shown);
+		sessionTabButton.setCovered(shown);
+		historyTabButton.setCovered(shown);
 	}
 
 	private JPanel buildSearchBar()
@@ -480,10 +481,14 @@ public class BossTrackerPanel extends PluginPanel
 		container.setBorder(new EmptyBorder(0, 0, 8, 0));
 
 		searchField.setToolTipText("A boss (\"cox\"), an item to find the sessions that dropped it, or a date (\"Oct 17\", \"October\", \"2026\")");
-		searchField.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		searchField.setBackground(PanelStyle.CARD);
 		searchField.setForeground(Color.WHITE);
 		searchField.setCaretColor(Color.WHITE);
-		searchField.setBorder(new CompoundBorder(new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49)), new EmptyBorder(3, 5, 3, 5)));
+		searchField.setMargin(new Insets(4, 4, 4, 4));
+		searchField.putClientProperty("JTextField.placeholderText", "Boss, item or date");
+		searchField.putClientProperty("JTextField.leadingIcon", SEARCH_ICON);
+		searchField.putClientProperty("FlatLaf.style", "arc: " + PanelStyle.SMALL_ARC + "; borderColor: " + PanelStyle.hex(PanelStyle.CARD_BORDER)
+			+ "; focusedBorderColor: " + PanelStyle.hex(PanelStyle.ACCENT) + "; focusWidth: 0; innerFocusWidth: 0;");
 		JButton searchButton = new JButton("Search");
 		styleButton(searchButton);
 
@@ -493,7 +498,7 @@ public class BossTrackerPanel extends PluginPanel
 
 		JButton clearButton = new JButton("✕");
 		clearButton.setToolTipText("Clear the search and return to History");
-		styleButton(clearButton, ColorScheme.PROGRESS_ERROR_COLOR);
+		styleButton(clearButton, PanelStyle.DANGER);
 		// No padding: at this width the default margins squeeze the ✕ into an ellipsis.
 		clearButton.setMargin(new Insets(0, 0, 0, 0));
 		clearButton.setPreferredSize(new Dimension(28, searchButton.getPreferredSize().height));
@@ -555,43 +560,58 @@ public class BossTrackerPanel extends PluginPanel
 		refreshSearchPanel();
 	}
 
+	/** The plugin's name in one slim line; what it does is on hover. */
 	private JPanel buildTitlePanel()
 	{
-		JPanel titlePanel = new JPanel(new BorderLayout());
+		JPanel titlePanel = new PanelStyle.FullWidthPanel(new BorderLayout());
 		titlePanel.setOpaque(false);
-		titlePanel.setBorder(new CompoundBorder(new EmptyBorder(5, 0, 0, 0), new MatteBorder(0, 0, 1, 0, new Color(37, 125, 141))));
+		titlePanel.setBorder(new EmptyBorder(0, 2, 6, 2));
 
-		PluginErrorPanel errorPanel = new PluginErrorPanel();
-		errorPanel.setBorder(new EmptyBorder(2, 0, 3, 0));
-		errorPanel.setContent("Boss Tracker", "Tracks kills per hour and session stats");
-		titlePanel.add(errorPanel, BorderLayout.CENTER);
+		JLabel title = new JLabel("Boss Tracker");
+		title.setFont(FontManager.getRunescapeBoldFont());
+		title.setForeground(Color.WHITE);
+		title.setToolTipText("Tracks kills per hour and session stats");
+		titlePanel.add(title, BorderLayout.WEST);
 		return titlePanel;
 	}
 
+	/**
+	 * The session card: the boss's icon, name and whether the session is running, its stats one
+	 * per row, then the pause and calc-mode buttons.
+	 */
 	private JPanel buildBossInfoPanel()
 	{
-		JPanel bossInfoPanel = new JPanel(new BorderLayout());
-		bossInfoPanel.setOpaque(false);
-		bossInfoPanel.setBorder(new EmptyBorder(0, 0, 4, 0));
-
-		// One row per label. A grid lays out hidden components too, so Team Deaths is added only
-		// while it's shown (see showTeamDeaths) rather than hidden.
-		sessionInfoSection.setLayout(new GridLayout(0, 1, 0, 10));
-		sessionInfoSection.setBorder(new EmptyBorder(10, 5, 3, 0));
-		sessionInfoSection.setOpaque(false);
+		Card card = new Card(new BorderLayout(0, 8), new Insets(8, 8, 8, 8), 0);
 
 		bossNameLabel.setFont(FontManager.getRunescapeBoldFont());
+		bossNameLabel.setForeground(Color.WHITE);
+		sessionStatusLabel.setFont(FontManager.getRunescapeSmallFont());
 
 		sessionSlayerIconLabel.setIcon(new ImageIcon(slayerIcon));
 		sessionSlayerIconLabel.setToolTipText("Kills this session counted toward a Slayer task");
 		sessionSlayerIconLabel.setVisible(false);
 
-		JPanel bossNameRow = new JPanel(new BorderLayout(4, 0));
-		bossNameRow.setOpaque(false);
-		bossNameRow.add(bossNameLabel, BorderLayout.WEST);
-		bossNameRow.add(sessionSlayerIconLabel, BorderLayout.CENTER);
+		JPanel statusRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+		statusRow.setOpaque(false);
+		statusRow.add(sessionStatusLabel);
+		statusRow.add(Box.createHorizontalStrut(6));
+		statusRow.add(sessionSlayerIconLabel);
 
-		sessionInfoSection.add(bossNameRow);
+		JPanel nameBlock = new JPanel(new GridLayout(2, 1, 0, 2));
+		nameBlock.setOpaque(false);
+		nameBlock.add(bossNameLabel);
+		nameBlock.add(statusRow);
+
+		bossIconLabel.setPreferredSize(new Dimension(36, 32));
+		bossIconLabel.setHorizontalAlignment(SwingConstants.CENTER);
+		JPanel header = new JPanel(new BorderLayout(8, 0));
+		header.setOpaque(false);
+		header.add(bossIconLabel, BorderLayout.WEST);
+		header.add(nameBlock, BorderLayout.CENTER);
+
+		// One row per stat. Team Deaths is added only while it's shown (see showTeamDeaths).
+		sessionInfoSection.setLayout(new PanelStyle.RowsLayout(5));
+		sessionInfoSection.setOpaque(false);
 		sessionInfoSection.add(kphLabel);
 		sessionInfoSection.add(killsLabel);
 		sessionInfoSection.add(avgKillLabel);
@@ -602,20 +622,36 @@ public class BossTrackerPanel extends PluginPanel
 		sessionInfoSection.add(killsPerTripLabel);
 		teamDeathsLabel.setToolTipText("Deaths across this session's clears; runs that wipe aren't counted");
 
-		bossInfoPanel.add(bossIconLabel, BorderLayout.EAST);
-		bossInfoPanel.add(sessionInfoSection, BorderLayout.WEST);
-		return bossInfoPanel;
+		JPanel body = new JPanel(new BorderLayout());
+		body.setOpaque(false);
+		body.add(PanelStyle.divider(), BorderLayout.NORTH);
+		body.add(sessionInfoSection, BorderLayout.CENTER);
+
+		card.add(header, BorderLayout.NORTH);
+		card.add(body, BorderLayout.CENTER);
+		card.add(buildPauseAndResumeButtons(), BorderLayout.SOUTH);
+		return card;
+	}
+
+	private static final Map<Color, Icon> STATUS_DOTS = new HashMap<>();
+
+	/** "Active" beside a green dot, "Paused" beside amber, "Ended" beside grey. */
+	private void setSessionStatus(String text, Color color)
+	{
+		Icon dot = STATUS_DOTS.computeIfAbsent(color, c -> PanelStyle.dot(c, 7));
+		if (sessionStatusLabel.getIcon() != dot)
+		{
+			sessionStatusLabel.setIcon(dot);
+		}
+		sessionStatusLabel.setText(text);
+		sessionStatusLabel.setIconTextGap(5);
+		sessionStatusLabel.setForeground(PanelStyle.MUTED);
 	}
 
 	private JPanel buildPauseAndResumeButtons()
 	{
-		JPanel container = new JPanel(new BorderLayout());
-		container.setOpaque(false);
-		container.setBorder(new EmptyBorder(4, 5, 0, 10));
-
-		JPanel buttons = new JPanel(new GridLayout(1, 2, 5, 0));
+		JPanel buttons = new JPanel(new GridLayout(1, 2, 6, 0));
 		buttons.setOpaque(false);
-		buttons.setBorder(new EmptyBorder(5, 5, 0, 0));
 
 		calcModeButton.setToolTipText("<html>ACTUAL: real elapsed time, including any idle/travel time between "
 			+ "kills.<br>VIRTUAL: only the time spent actually fighting, as if kills happened back-to-back.</html>");
@@ -644,15 +680,16 @@ public class BossTrackerPanel extends PluginPanel
 
 		buttons.add(pauseResumeButton);
 		buttons.add(calcModeButton);
-		container.add(buttons, BorderLayout.CENTER);
-		return container;
+		return buttons;
 	}
 
+	/**
+	 * The goal card: a Goal heading, the boss's icon beside kills per hour, time to goal and kills
+	 * done and left, then the progress bar and the loot and item goals. Right-click anywhere on it
+	 * to set or reset the goal.
+	 */
 	private JPanel buildBossGoalsPanel()
 	{
-		goalsPanel.setBorder(new CompoundBorder(new EmptyBorder(0, 0, 5, 0), new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49))));
-		goalsPanel.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-
 		JPopupMenu popupMenu = new JPopupMenu();
 		JMenuItem setGoalItem = new JMenuItem("Set Boss Goal");
 		setGoalItem.addActionListener(e -> openSetGoalDialog());
@@ -665,51 +702,50 @@ public class BossTrackerPanel extends PluginPanel
 		popupMenu.add(setGoalItem);
 		popupMenu.add(resetGoalItem);
 		goalsPanel.setComponentPopupMenu(popupMenu);
+		goalsPanel.setToolTipText("Right-click to set or reset a goal");
 
-		JPanel iconPanel = new JPanel();
-		iconPanel.setOpaque(false);
-		iconPanel.add(goalIconLabel);
+		JLabel hint = new JLabel("right-click");
+		hint.setFont(FontManager.getRunescapeSmallFont());
+		hint.setForeground(PanelStyle.SUBTLE);
 
-		JPanel kphTtgPanel = new JPanel(new GridLayout(2, 1));
-		kphTtgPanel.setOpaque(false);
-		kphTtgPanel.setBorder(new EmptyBorder(5, 3, 0, 3));
-		kphTtgPanel.add(goalKphLabel);
-		kphTtgPanel.add(goalTtgLabel);
+		goalIconLabel.setPreferredSize(new Dimension(36, 32));
+		goalIconLabel.setHorizontalAlignment(SwingConstants.CENTER);
 
-		JPanel killsPanel = new JPanel(new GridLayout(2, 1));
-		killsPanel.setOpaque(false);
-		killsPanel.setBorder(new EmptyBorder(5, 0, 0, 17));
-		killsPanel.add(goalKillsDoneLabel);
-		killsPanel.add(goalKillsLeftLabel);
+		JPanel statsGrid = new JPanel(new GridLayout(2, 2, 10, 3));
+		statsGrid.setOpaque(false);
+		statsGrid.add(goalKphLabel);
+		statsGrid.add(goalKillsDoneLabel);
+		statsGrid.add(goalTtgLabel);
+		statsGrid.add(goalKillsLeftLabel);
 
-		goalProgressBar.setBackground(new Color(61, 56, 49));
+		JPanel statsRow = new JPanel(new BorderLayout(6, 0));
+		statsRow.setOpaque(false);
+		statsRow.add(goalIconLabel, BorderLayout.WEST);
+		statsRow.add(statsGrid, BorderLayout.CENTER);
+
+		goalProgressBar.setBackground(new Color(52, 48, 43));
 		goalProgressBar.setForeground(new Color(91, 154, 47));
 		goalProgressBar.setMaximumValue(100);
 
 		JPanel progressBarPanel = new JPanel(new BorderLayout());
 		progressBarPanel.setOpaque(false);
-		progressBarPanel.setBorder(new EmptyBorder(5, 5, 0, 5));
+		progressBarPanel.setBorder(new EmptyBorder(6, 0, 4, 0));
 		progressBarPanel.add(goalProgressBar);
 
-		goalLootLabel.setBorder(new EmptyBorder(4, 5, 7, 5));
-		goalLootLabel.setHorizontalAlignment(SwingConstants.LEFT);
-
-		JPanel goalLootLabelWrapper = new JPanel(new BorderLayout());
-		goalLootLabelWrapper.setOpaque(false);
-		goalLootLabelWrapper.add(goalLootLabel, BorderLayout.WEST);
+		goalItemsPanel.setOpaque(false);
+		goalItemsPanel.setBorder(new EmptyBorder(3, 0, 0, 0));
 
 		JPanel southPanel = new JPanel();
 		southPanel.setLayout(new BoxLayout(southPanel, BoxLayout.Y_AXIS));
 		southPanel.setOpaque(false);
 		southPanel.add(progressBarPanel);
-		southPanel.add(goalLootLabelWrapper);
-		goalItemsPanel.setOpaque(false);
+		southPanel.add(goalLootLabel);
 		southPanel.add(goalItemsPanel);
 
-		goalsPanel.add(iconPanel, BorderLayout.WEST);
-		goalsPanel.add(kphTtgPanel, BorderLayout.CENTER);
-		goalsPanel.add(killsPanel, BorderLayout.EAST);
+		goalsPanel.add(PanelStyle.sectionHeader("Goal", hint), BorderLayout.NORTH);
+		goalsPanel.add(statsRow, BorderLayout.CENTER);
 		goalsPanel.add(southPanel, BorderLayout.SOUTH);
+		PanelStyle.inheritPopupMenu(goalsPanel);
 
 		return goalsPanel;
 	}
@@ -1072,10 +1108,10 @@ public class BossTrackerPanel extends PluginPanel
 		if (!hasGoal)
 		{
 			goalIconLabel.setIcon(null);
-			goalKphLabel.setText(htmlLabel("KPH: ", "N/A"));
-			goalTtgLabel.setText(htmlLabel("TTG: ", "N/A"));
-			goalKillsDoneLabel.setText(htmlLabel("Kills Done: ", "N/A"));
-			goalKillsLeftLabel.setText(htmlLabel("Kills Left: ", "N/A"));
+			goalKphLabel.set("KPH: ", "N/A");
+			goalTtgLabel.set("TTG: ", "N/A");
+			goalKillsDoneLabel.set("Kills Done: ", "N/A");
+			goalKillsLeftLabel.set("Kills Left: ", "N/A");
 			goalProgressBar.setLeftLabel("");
 			goalProgressBar.setRightLabel("");
 			goalProgressBar.setCenterLabel("Set a goal");
@@ -1093,10 +1129,10 @@ public class BossTrackerPanel extends PluginPanel
 		double percentDone = totalToGet > 0 ? 100.0 * killsDone / totalToGet : 0;
 		double ttgHours = display.getKillsPerHour() > 0 ? killsLeft / display.getKillsPerHour() : 0;
 
-		goalKphLabel.setText(htmlLabel("KPH: ", TimeFormat.kph(display.getKillsPerHour(), config.kphMethod())));
-		goalTtgLabel.setText(htmlLabel("TTG: ", complete ? "00:00:00" : TimeFormat.minutesSeconds((int) (ttgHours * 3600))));
-		goalKillsDoneLabel.setText(htmlLabel("Kills Done: ", String.valueOf(complete ? totalToGet : killsDone)));
-		goalKillsLeftLabel.setText(htmlLabel("Kills Left: ", String.valueOf(complete ? 0 : killsLeft)));
+		goalKphLabel.set("KPH: ", TimeFormat.kph(display.getKillsPerHour(), config.kphMethod()));
+		goalTtgLabel.set("TTG: ", complete ? "00:00:00" : TimeFormat.minutesSeconds((int) (ttgHours * 3600)));
+		goalKillsDoneLabel.set("Kills Done: ", String.valueOf(complete ? totalToGet : killsDone));
+		goalKillsLeftLabel.set("Kills Left: ", String.valueOf(complete ? 0 : killsLeft));
 
 		if (config.displayRelativeKills())
 		{
@@ -1132,10 +1168,9 @@ public class BossTrackerPanel extends PluginPanel
 		}
 		while (goalItemsPanel.getComponentCount() < items.size())
 		{
-			JLabel label = new JLabel();
-			label.setBorder(new EmptyBorder(0, 5, 7, 5));
-			label.setComponentPopupMenu(itemGoalLabelMenu(label));
-			goalItemsPanel.add(label);
+			StatRow row = new StatRow("", "");
+			row.setComponentPopupMenu(itemGoalLabelMenu(row));
+			goalItemsPanel.add(row);
 		}
 		if (goalItemsPanel.getComponentCount() != shown)
 		{
@@ -1147,10 +1182,11 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			ItemGoal item = items.get(i);
 			boolean complete = item.isComplete(goalLoot);
-			JLabel label = (JLabel) goalItemsPanel.getComponent(i);
-			label.setText(htmlLabel(item.getItemName() + ": ", Math.min(item.obtained(goalLoot), item.getQuantity())
-				+ " / " + item.getQuantity() + (complete ? " (done)" : "")));
-			label.setToolTipText(goal.isLootGoalFromNow() ? "Counting drops since this item was added to the goal" : "Counting all-time drops");
+			StatRow row = (StatRow) goalItemsPanel.getComponent(i);
+			row.set(item.getItemName(), Math.min(item.obtained(goalLoot), item.getQuantity())
+				+ " / " + item.getQuantity() + (complete ? " (done)" : ""));
+			row.setValueColor(complete ? PanelStyle.ACTIVE : PanelStyle.TEXT);
+			row.setToolTipText(goal.isLootGoalFromNow() ? "Counting drops since this item was added to the goal" : "Counting all-time drops");
 		}
 	}
 
@@ -1158,7 +1194,7 @@ public class BossTrackerPanel extends PluginPanel
 	 * The right-click menu of one item goal's line: change its quantity, keeping its progress, plus
 	 * the goals panel's own options, which the line would otherwise hide.
 	 */
-	private JPopupMenu itemGoalLabelMenu(JLabel label)
+	private JPopupMenu itemGoalLabelMenu(JComponent label)
 	{
 		JPopupMenu menu = new JPopupMenu();
 		JMenuItem changeQuantity = new JMenuItem("Change Quantity");
@@ -1197,14 +1233,14 @@ public class BossTrackerPanel extends PluginPanel
 	{
 		if (goal == null || !goal.isLootGoalSet())
 		{
-			goalLootLabel.setText(htmlLabel("Loot Goal: ", "N/A"));
+			goalLootLabel.set("Loot Goal: ", "N/A");
 			goalLootLabel.setToolTipText(null);
 			return;
 		}
 
 		long currentGp = goal.lootProgressGp(lootTracker.getGoalLoot(), priceCache::getPrice);
 		long goalGp = goal.getLootGoalGp();
-		goalLootLabel.setText(htmlLabel("Loot Goal: ", GpFormat.paired(currentGp, goalGp) + " / " + GpFormat.paired(goalGp, currentGp) + " gp"));
+		goalLootLabel.set("Loot Goal: ", GpFormat.paired(currentGp, goalGp) + " / " + GpFormat.paired(goalGp, currentGp) + " gp");
 		goalLootLabel.setToolTipText(GpFormat.exact(currentGp) + " / " + GpFormat.exact(goalGp) + " gp, counting "
 			+ (goal.isLootGoalFromNow() ? "loot since the goal was set" : "all-time loot"));
 	}
@@ -1213,68 +1249,41 @@ public class BossTrackerPanel extends PluginPanel
 	{
 		JPanel wrapper = new JPanel(new BorderLayout());
 		wrapper.setOpaque(false);
-		wrapper.setBorder(new MatteBorder(0, 0, 1, 0, new Color(37, 125, 141)));
 
-		JPanel headerPanel = new JPanel(new BorderLayout(0, 8));
-		headerPanel.setBackground(new Color(30, 30, 30));
-
-		JPanel toggleRow = new JPanel(new GridLayout(1, 2, 4, 0));
-		toggleRow.setOpaque(false);
-		styleButton(lootCollapseButton);
-		styleButton(showIgnoredLootButton);
-		lootCollapseButton.setFont(FontManager.getRunescapeSmallFont());
-		showIgnoredLootButton.setFont(FontManager.getRunescapeSmallFont());
+		lootCollapseButton.setToolTipText("Collapse or expand the loot grids");
 		showIgnoredLootButton.setToolTipText("Show loot items you've marked as ignored");
 		lootCollapseButton.addActionListener(e ->
 		{
-			lootGridPanel.setVisible(!lootCollapseButton.isSelected());
-			minionSection.grid.setVisible(!lootCollapseButton.isSelected());
-			perfectBonusSection.grid.setVisible(!lootCollapseButton.isSelected());
-			cacheSection.grid.setVisible(!lootCollapseButton.isSelected());
-			supplySection.grid.setVisible(!lootCollapseButton.isSelected());
+			boolean collapsed = lootCollapseButton.isSelected();
+			lootGridPanel.setVisible(!collapsed);
+			minionSection.grid.setVisible(!collapsed);
+			perfectBonusSection.grid.setVisible(!collapsed);
+			cacheSection.grid.setVisible(!collapsed);
+			supplySection.grid.setVisible(!collapsed);
 			sessionViewPanel.revalidate();
 			sessionViewPanel.repaint();
 		});
 		showIgnoredLootButton.addActionListener(e -> refresh());
-		toggleRow.add(lootCollapseButton);
-		toggleRow.add(showIgnoredLootButton);
 
-		JPanel statsRow = new JPanel(new GridLayout(1, 3));
-		statsRow.setOpaque(false);
-		statsRow.setBorder(new EmptyBorder(0, 5, 3, 5));
-		lootGpPerKillLabel.setFont(FontManager.getRunescapeSmallFont());
-		lootGpPerHourLabel.setFont(FontManager.getRunescapeSmallFont());
-		lootTotalGpLabel.setFont(FontManager.getRunescapeSmallFont());
-		lootGpPerHourLabel.setHorizontalAlignment(SwingConstants.LEFT);
-		lootGpPerKillLabel.setHorizontalAlignment(SwingConstants.CENTER);
-		lootTotalGpLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-		statsRow.add(lootGpPerHourLabel);
-		statsRow.add(lootGpPerKillLabel);
-		statsRow.add(lootTotalGpLabel);
+		JPanel headerPanel = new JPanel(new BorderLayout(0, 4));
+		headerPanel.setOpaque(false);
 
-		lootSplitRow.setOpaque(false);
-		lootSplitRow.setBorder(new EmptyBorder(0, 5, 3, 5));
 		lootSplitRow.setToolTipText("After your uniques' splits (less GE tax on split items) and your shares of teammates' uniques");
-		for (JLabel label : new JLabel[]{lootSplitGpPerHourLabel, lootSplitGpPerKillLabel, lootAfterSplitsLabel})
-		{
-			label.setFont(FontManager.getRunescapeSmallFont());
-			lootSplitRow.add(label);
-		}
-		lootSplitGpPerHourLabel.setHorizontalAlignment(SwingConstants.LEFT);
-		lootSplitGpPerKillLabel.setHorizontalAlignment(SwingConstants.CENTER);
-		lootAfterSplitsLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+		lootSplitGpPerHourLabel.setToolTipText(lootSplitRow.getToolTipText());
+		lootSplitGpPerKillLabel.setToolTipText(lootSplitRow.getToolTipText());
+		lootAfterSplitsLabel.setToolTipText(lootSplitRow.getToolTipText());
 		lootSplitRow.setVisible(false);
 
-		JPanel statsRows = new JPanel(new BorderLayout());
+		JPanel statsRows = new JPanel(new BorderLayout(0, 4));
 		statsRows.setOpaque(false);
-		statsRows.add(statsRow, BorderLayout.NORTH);
+		statsRows.add(StatTile.row(lootGpPerHourLabel, lootGpPerKillLabel, lootTotalGpLabel), BorderLayout.NORTH);
 		statsRows.add(lootSplitRow, BorderLayout.SOUTH);
 
-		headerPanel.add(toggleRow, BorderLayout.NORTH);
+		headerPanel.add(PanelStyle.sectionHeader(lootCollapseButton, showIgnoredLootButton), BorderLayout.NORTH);
 		headerPanel.add(statsRows, BorderLayout.SOUTH);
 
 		lootGridPanel.setOpaque(false);
-		lootGridPanel.setBorder(new EmptyBorder(10, 2, 8, 2));
+		lootGridPanel.setBorder(new EmptyBorder(8, 0, 4, 0));
 
 		// Minion drops (God Wars bodyguards), perfect-kill bonus loot (Desert Treasure II bosses)
 		// and opened caches (a Frozen cache) sit under the boss's own loot, each hidden for
@@ -1290,7 +1299,7 @@ public class BossTrackerPanel extends PluginPanel
 		extraLootSections.add(supplySection.panel);
 		extraSections.add(extraLootSections, BorderLayout.NORTH);
 		liveTeammateHolder.setOpaque(false);
-		liveTeammateHolder.setBorder(new EmptyBorder(0, 5, 8, 2));
+		liveTeammateHolder.setBorder(new EmptyBorder(8, 0, 4, 0));
 		liveTeammateHolder.setVisible(false);
 		extraSections.add(liveTeammateHolder, BorderLayout.SOUTH);
 
@@ -1304,9 +1313,9 @@ public class BossTrackerPanel extends PluginPanel
 	{
 		if (display == null)
 		{
-			lootGpPerHourLabel.setText(htmlLabelStacked("GP/Hr", "N/A", "left"));
-			lootGpPerKillLabel.setText(htmlLabelStacked("GP/Kill", "N/A"));
-			lootTotalGpLabel.setText(htmlLabelStacked("Total GP", "N/A", "right"));
+			lootGpPerHourLabel.set("GP/Hr", "N/A");
+			lootGpPerKillLabel.set("GP/Kill", "N/A");
+			lootTotalGpLabel.set("Total GP", "N/A");
 			lootSplitRow.setVisible(false);
 			refreshLiveTeammateSection(null);
 			if (lastRenderedLootBoss != null)
@@ -1341,9 +1350,9 @@ public class BossTrackerPanel extends PluginPanel
 			? lootTracker.getLifetimeTimeActualSeconds() / 3600.0
 			: sessionManager.computeActualElapsedSeconds() / 3600.0;
 
-		lootGpPerHourLabel.setText(htmlLabelStacked("GP/Hr", hours > 0 ? GpFormat.abbreviated(totalGp / hours) : "N/A", "left"));
-		lootGpPerKillLabel.setText(htmlLabelStacked("GP/Kill", kills > 0 ? GpFormat.compact(totalGp / kills) : "N/A"));
-		lootTotalGpLabel.setText(htmlLabelStacked("Total GP", GpFormat.compact(totalGp), "right"));
+		lootGpPerHourLabel.set("GP/Hr", hours > 0 ? GpFormat.abbreviated(totalGp / hours) : "N/A");
+		lootGpPerKillLabel.set("GP/Kill", kills > 0 ? GpFormat.compact(totalGp / kills) : "N/A");
+		lootTotalGpLabel.set("Total GP", GpFormat.compact(totalGp));
 
 		boolean raid = display.getBoss().isRaid();
 		boolean showSplits = raid && hasUniques(display.getBoss(), lootMap, priceCache::getPrice,
@@ -1354,9 +1363,9 @@ public class BossTrackerPanel extends PluginPanel
 			double afterSplits = allTime
 				? totalGp + lifetimeSplitAdjustment(display.getBoss(), false)
 				: UniqueSplits.afterSplits(totalGp, lootMap, display.getUniqueSplits(), display.getTeammateUniques(), priceCache::getPrice);
-			lootSplitGpPerHourLabel.setText(htmlLabelStacked("Split GP/Hr", hours > 0 ? GpFormat.abbreviated(afterSplits / hours) : "N/A", "left"));
-			lootSplitGpPerKillLabel.setText(htmlLabelStacked("Split GP/Kill", kills > 0 ? GpFormat.compact(afterSplits / kills) : "N/A"));
-			lootAfterSplitsLabel.setText(htmlLabelStacked("After Splits", GpFormat.compact(afterSplits), "right"));
+			lootSplitGpPerHourLabel.set("Split GP/Hr", hours > 0 ? GpFormat.abbreviated(afterSplits / hours) : "N/A");
+			lootSplitGpPerKillLabel.set("Split GP/Kill", kills > 0 ? GpFormat.compact(afterSplits / kills) : "N/A");
+			lootAfterSplitsLabel.set("After Splits", GpFormat.compact(afterSplits));
 		}
 		refreshLiveTeammateSection(display);
 
@@ -1400,35 +1409,21 @@ public class BossTrackerPanel extends PluginPanel
 	private static final class ExtraLootSection
 	{
 		final JPanel panel = new JPanel(new BorderLayout(0, 6));
-		final JLabel title = new JLabel();
-		final JLabel killsLabel = new JLabel();
-		final JLabel totalGpLabel = new JLabel();
+		final JLabel title = PanelStyle.headingLabel("");
+		final StatTile killsLabel = new StatTile("", "");
+		final StatTile totalGpLabel = new StatTile("Total GP", "");
 		final JPanel grid = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
 
 		ExtraLootSection()
 		{
-			title.setFont(FontManager.getRunescapeSmallFont());
-			title.setForeground(Color.WHITE);
-			killsLabel.setFont(FontManager.getRunescapeSmallFont());
-			totalGpLabel.setFont(FontManager.getRunescapeSmallFont());
-			killsLabel.setHorizontalAlignment(SwingConstants.LEFT);
-			totalGpLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-
-			JPanel statsRow = new JPanel(new GridLayout(1, 2));
-			statsRow.setOpaque(false);
-			statsRow.setBorder(new EmptyBorder(4, 0, 0, 3));
-			statsRow.add(killsLabel);
-			statsRow.add(totalGpLabel);
-
 			JPanel top = new JPanel(new BorderLayout());
 			top.setOpaque(false);
-			top.add(title, BorderLayout.NORTH);
-			top.add(statsRow, BorderLayout.SOUTH);
+			top.add(PanelStyle.sectionHeader(title, null), BorderLayout.NORTH);
+			top.add(StatTile.row(killsLabel, totalGpLabel), BorderLayout.SOUTH);
 
 			grid.setOpaque(false);
 			panel.setOpaque(false);
-			panel.setBorder(new CompoundBorder(new MatteBorder(1, 0, 0, 0, new Color(49, 49, 49)),
-				new EmptyBorder(6, 5, 8, 2)));
+			panel.setBorder(new EmptyBorder(10, 0, 4, 0));
 			panel.add(top, BorderLayout.NORTH);
 			panel.add(grid, BorderLayout.CENTER);
 			panel.setVisible(false);
@@ -1452,9 +1447,9 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			totalGp += (double) priceCache.getPrice(item.getKey()) * item.getValue();
 		}
-		section.title.setText(title);
-		section.killsLabel.setText(htmlLabelStacked(killsKey, String.valueOf(kills), "left"));
-		section.totalGpLabel.setText(htmlLabelStacked("Total GP", GpFormat.compact(totalGp), "right"));
+		section.title.setText(title.toUpperCase());
+		section.killsLabel.set(killsKey, String.valueOf(kills));
+		section.totalGpLabel.set("Total GP", GpFormat.compact(totalGp));
 
 		populateLootGrid(section.grid, loot, showIgnored, null);
 		section.grid.setVisible(!lootCollapseButton.isSelected());
@@ -1523,10 +1518,7 @@ public class BossTrackerPanel extends PluginPanel
 			}
 			itemLabel.setComponentPopupMenu(popupMenu);
 
-			JPanel slot = new JPanel(new BorderLayout());
-			slot.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-			slot.setPreferredSize(new Dimension(40, 40));
-			slot.add(itemLabel, BorderLayout.CENTER);
+			JPanel slot = new ItemSlot(itemLabel);
 			grid.add(slot);
 		}
 
@@ -1587,7 +1579,7 @@ public class BossTrackerPanel extends PluginPanel
 		return tooltip.append("</html>").toString();
 	}
 
-	private static final Color BUTTON_SELECTED_COLOR = new Color(77, 77, 77);
+	private static final Color BUTTON_SELECTED_COLOR = PanelStyle.BUTTON_SELECTED;
 
 	/**
 	 * Dark dropdowns to match {@link #styleButton}: left to the look and feel, the closed box and
@@ -1595,15 +1587,16 @@ public class BossTrackerPanel extends PluginPanel
 	 */
 	private static void styleComboBox(JComboBox<String> combo)
 	{
+		String button = PanelStyle.hex(PanelStyle.BUTTON);
 		combo.setFont(FontManager.getRunescapeSmallFont());
 		combo.setFocusable(false);
-		combo.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		combo.setBackground(PanelStyle.BUTTON);
 		combo.setForeground(Color.WHITE);
 		combo.putClientProperty("FlatLaf.style",
-			"background: #282828; foreground: #ffffff; buttonBackground: #282828; buttonArrowColor: #c6c6c6; "
-				+ "buttonHoverArrowColor: #ffffff; borderColor: #282828; focusedBorderColor: #282828; "
-				+ "popupBackground: #1e1e1e; selectionBackground: #4d4d4d; selectionForeground: #ffffff; "
-				+ "focusWidth: 0; innerFocusWidth: 0;");
+			"background: " + button + "; foreground: #ffffff; buttonBackground: " + button + "; buttonArrowColor: #c6c6c6; "
+				+ "buttonHoverArrowColor: #ffffff; borderColor: " + button + "; focusedBorderColor: " + button + "; "
+				+ "popupBackground: #1e1e1e; selectionBackground: #505050; selectionForeground: #ffffff; "
+				+ "arc: " + PanelStyle.SMALL_ARC + "; focusWidth: 0; innerFocusWidth: 0;");
 		combo.setRenderer(new DefaultListCellRenderer()
 		{
 			@Override
@@ -1628,7 +1621,7 @@ public class BossTrackerPanel extends PluginPanel
 			list.setForeground(Color.WHITE);
 			list.setSelectionBackground(BUTTON_SELECTED_COLOR);
 			list.setSelectionForeground(Color.WHITE);
-			((BasicComboPopup) popup).setBorder(new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49)));
+			((BasicComboPopup) popup).setBorder(new MatteBorder(1, 1, 1, 1, PanelStyle.CARD_BORDER));
 
 			JScrollPane scrollPane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, list);
 			if (scrollPane != null)
@@ -1645,57 +1638,86 @@ public class BossTrackerPanel extends PluginPanel
 		styleButton(button, Color.WHITE);
 	}
 
-	/**
-	 * {@code selectedForeground} has to be restated in the FlatLaf style, or the button reverts to
-	 * white text the moment it is toggled on, dropping any per-row color while the row is expanded.
-	 */
 	private static void styleButton(AbstractButton button, Color foreground)
 	{
-		button.setBackground(ColorScheme.DARK_GRAY_COLOR);
-		button.setForeground(foreground);
-		button.setFocusPainted(false);
-		button.putClientProperty("FlatLaf.style",
-			"borderColor: #282828; focusedBorderColor: #282828; hoverBackground: #333333; "
-				+ "selectedBackground: #4d4d4d; selectedForeground: " + toHexColor(foreground) + "; "
-				+ "focusWidth: 0; innerFocusWidth: 0;");
-	}
-
-	private static String toHexColor(Color color)
-	{
-		return String.format("#%02x%02x%02x", color.getRed(), color.getGreen(), color.getBlue());
+		PanelStyle.styleButton(button, foreground);
 	}
 
 	/**
-	 * FlatLaf's toggle-button selected-state color didn't come through correctly via the
-	 * "FlatLaf.style" client property in testing, so these paint their own flat background
-	 * directly instead of relying on FlatLaf's per-state color resolution.
+	 * A small pill toggle for a section heading, such as Show Ignored: outlined while off, filled
+	 * while on. Painted here, as FlatLaf's toggle selected colour didn't come through its style
+	 * property in testing.
 	 */
-	private static JToggleButton createDarkToggleButton(String text)
+	private static JToggleButton createChipToggle(String text)
 	{
 		JToggleButton button = new JToggleButton(text)
 		{
 			@Override
 			protected void paintComponent(Graphics g)
 			{
-				g.setColor(isSelected() ? BUTTON_SELECTED_COLOR : ColorScheme.DARK_GRAY_COLOR);
-				g.fillRect(0, 0, getWidth(), getHeight());
+				Graphics2D g2 = (Graphics2D) g.create();
+				try
+				{
+					g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+					if (isSelected())
+					{
+						g2.setColor(PanelStyle.BUTTON_SELECTED);
+						g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+					}
+					else if (getModel().isRollover())
+					{
+						g2.setColor(PanelStyle.BUTTON);
+						g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+					}
+					g2.setColor(isSelected() ? PanelStyle.BUTTON_SELECTED : PanelStyle.RULE);
+					g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
+				}
+				finally
+				{
+					g2.dispose();
+				}
 				super.paintComponent(g);
 			}
 		};
+		button.setFont(FontManager.getRunescapeSmallFont());
 		button.setContentAreaFilled(false);
+		button.setBorderPainted(false);
+		button.setFocusPainted(false);
+		button.setRolloverEnabled(true);
+		button.setOpaque(false);
+		button.setBorder(new EmptyBorder(1, 8, 1, 8));
+		button.setForeground(PanelStyle.MUTED);
+		button.putClientProperty("FlatLaf.style", "selectedForeground: #ffffff; hoverForeground: #ffffff;");
 		return button;
 	}
 
 	/**
-	 * GridLayout stretches each label to the panel's full width, so JLabel's default left-leading
-	 * text alignment reliably puts stat rows flush against the left edge; a plain BoxLayout with
-	 * alignmentX set on each label did not render as left-aligned in testing. The maximumSize
-	 * override caps the panel's height at its own preferred height so it doesn't get stretched to
-	 * fill leftover space when nested in a BoxLayout.Y_AXIS list.
+	 * A section heading that is itself the collapse toggle, its arrow pointing down while open and
+	 * right while collapsed (selected).
 	 */
-	private static JPanel createStatsPanel(JLabel... labels)
+	private static JToggleButton createHeadingToggle(String title)
 	{
-		JPanel panel = new JPanel(new GridLayout(0, 1, 0, 4))
+		Icon open = PanelStyle.chevron(true, PanelStyle.MUTED);
+		Icon collapsed = PanelStyle.chevron(false, PanelStyle.MUTED);
+		JToggleButton button = new JToggleButton(title.toUpperCase(), open);
+		button.setSelectedIcon(collapsed);
+		button.setIconTextGap(4);
+		button.setFont(FontManager.getRunescapeSmallFont());
+		button.setContentAreaFilled(false);
+		button.setBorderPainted(false);
+		button.setFocusPainted(false);
+		button.setOpaque(false);
+		button.setBorder(new EmptyBorder(0, 0, 0, 0));
+		button.setForeground(PanelStyle.MUTED);
+		button.putClientProperty("FlatLaf.style", "selectedForeground: " + PanelStyle.hex(PanelStyle.MUTED)
+			+ "; hoverForeground: #ffffff; pressedForeground: #ffffff;");
+		return button;
+	}
+
+	/** Stat rows stacked one per line, at full width, never taller than they need. */
+	private static JPanel createStatsPanel(JComponent... rows)
+	{
+		JPanel panel = new JPanel(new PanelStyle.RowsLayout(4))
 		{
 			@Override
 			public Dimension getMaximumSize()
@@ -1704,9 +1726,9 @@ public class BossTrackerPanel extends PluginPanel
 			}
 		};
 		panel.setOpaque(false);
-		for (JLabel label : labels)
+		for (JComponent row : rows)
 		{
-			panel.add(label);
+			panel.add(row);
 		}
 		return panel;
 	}
@@ -1715,12 +1737,11 @@ public class BossTrackerPanel extends PluginPanel
 	{
 		JPanel container = new JPanel(new BorderLayout());
 		container.setOpaque(false);
-		container.setBorder(new MatteBorder(0, 0, 1, 0, new Color(37, 125, 141)));
 
 		// One per row: side by side, "End Session" didn't fit its half of the panel
 		JPanel buttonWrapper = new JPanel(new GridLayout(2, 1, 0, 6));
 		buttonWrapper.setOpaque(false);
-		buttonWrapper.setBorder(new EmptyBorder(6, 10, 8, 10));
+		buttonWrapper.setBorder(new EmptyBorder(PanelStyle.SECTION_GAP, 0, 4, 0));
 
 		styleButton(sessionNotesButton);
 		sessionNotesButton.addActionListener(e ->
@@ -1765,11 +1786,13 @@ public class BossTrackerPanel extends PluginPanel
 		if (session != null)
 		{
 			endSessionButton.setText("End Session");
+			endSessionButton.setForeground(PanelStyle.DANGER);
 			endSessionButton.setToolTipText("Save this session to History");
 		}
 		else
 		{
 			endSessionButton.setText("Resume Session");
+			endSessionButton.setForeground(Color.WHITE);
 			endSessionButton.setToolTipText("<html>Carry on the last session you ended, as if it had only been paused."
 				+ "<br>The time since it ended doesn't count. Works while logged in.</html>");
 		}
@@ -2153,13 +2176,10 @@ public class BossTrackerPanel extends PluginPanel
 	{
 		JPanel section = new JPanel(new BorderLayout(0, 6));
 		section.setOpaque(false);
-		section.setBorder(new CompoundBorder(new MatteBorder(1, 0, 0, 0, new Color(49, 49, 49)), new EmptyBorder(6, 0, 0, 0)));
 
-		JLabel title = new JLabel("Teammate Uniques");
-		title.setFont(FontManager.getRunescapeSmallFont());
-		title.setForeground(Color.WHITE);
+		JLabel title = PanelStyle.headingLabel("Teammate Uniques");
 		title.setToolTipText("Uniques a teammate received and split with you; your share counts toward After Splits");
-		section.add(title, BorderLayout.NORTH);
+		section.add(PanelStyle.sectionHeader(title, null), BorderLayout.NORTH);
 
 		if (!uniques.isEmpty())
 		{
@@ -2218,11 +2238,7 @@ public class BossTrackerPanel extends PluginPanel
 				menu.add(remove);
 				itemLabel.setComponentPopupMenu(menu);
 
-				JPanel slot = new JPanel(new BorderLayout());
-				slot.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-				slot.setBorder(new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49)));
-				slot.setPreferredSize(new Dimension(40, 40));
-				slot.add(itemLabel, BorderLayout.CENTER);
+				JPanel slot = new ItemSlot(itemLabel);
 				grid.add(slot);
 			}
 			section.add(grid, BorderLayout.CENTER);
@@ -2230,8 +2246,6 @@ public class BossTrackerPanel extends PluginPanel
 
 		JButton addButton = new JButton("Add Teammate's Unique");
 		styleButton(addButton);
-		// Drawn outright: built after the panel, it came out with no visible outline, unlike the panel's other buttons
-		addButton.setBorder(new CompoundBorder(new LineBorder(new Color(122, 138, 153)), new EmptyBorder(addButton.getMargin())));
 		addButton.addActionListener(e ->
 		{
 			TeammateUnique added = askTeammateUnique(boss, askValue);
@@ -2285,10 +2299,9 @@ public class BossTrackerPanel extends PluginPanel
 		};
 		section.setOpaque(false);
 
-		JLabel title = new JLabel("Teammate Uniques");
-		title.setForeground(Color.WHITE);
+		JLabel title = PanelStyle.headingLabel("Teammate Uniques");
 		title.setToolTipText("Uniques a teammate received and split with you; your shares count toward After Splits");
-		section.add(title, BorderLayout.NORTH);
+		section.add(PanelStyle.sectionHeader(title, null), BorderLayout.NORTH);
 
 		JPanel grid = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
 		grid.setOpaque(false);
@@ -2318,11 +2331,7 @@ public class BossTrackerPanel extends PluginPanel
 				addCentredIcon(itemManager.getImage(first.getItemId()), itemLabel);
 			}
 
-			JPanel slot = new JPanel(new BorderLayout());
-			slot.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-			slot.setBorder(new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49)));
-			slot.setPreferredSize(new Dimension(40, 40));
-			slot.add(itemLabel, BorderLayout.CENTER);
+			JPanel slot = new ItemSlot(itemLabel);
 			grid.add(slot);
 		}
 		section.add(grid, BorderLayout.CENTER);
@@ -2350,9 +2359,7 @@ public class BossTrackerPanel extends PluginPanel
 		row.fill = GridBagConstraints.HORIZONTAL;
 		row.anchor = GridBagConstraints.WEST;
 
-		JLabel title = new JLabel("Notes");
-		title.setForeground(Color.WHITE);
-		section.add(title, row);
+		section.add(PanelStyle.sectionHeader("Notes", null), row);
 
 		for (SessionHistoryEntry entry : sessions)
 		{
@@ -2361,7 +2368,7 @@ public class BossTrackerPanel extends PluginPanel
 				+ " · " + kills + (kills == 1 ? " kill" : " kills"));
 			dateLabel.setFont(FontManager.getRunescapeSmallFont());
 			dateLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-			dateLabel.setBorder(new EmptyBorder(6, 0, 1, 0));
+			dateLabel.setBorder(new EmptyBorder(4, 0, 1, 0));
 			section.add(dateLabel, row);
 			section.add(notesLabel(entry.getNotes()), row);
 		}
@@ -2411,16 +2418,17 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			bossNameLabel.setText("No Session");
 			bossNameLabel.setForeground(ENDED_COLOR);
+			sessionStatusLabel.setVisible(false);
 			bossIconLabel.setIcon(null);
 			sessionSlayerIconLabel.setVisible(false);
-			kphLabel.setText(htmlLabel("KPH: ", "N/A"));
-			killsLabel.setText(htmlLabel("Kills: ", "N/A"));
-			avgKillLabel.setText(htmlLabel("Average Kill: ", "N/A"));
-			fastestKillLabel.setText(htmlLabel("Fastest Kill: ", "N/A"));
-			idleTimeLabel.setText(htmlLabel("Idle Time: ", "N/A"));
-			sessionTimeLabel.setText(htmlLabel("Session Time: ", "N/A"));
-			tripLabel.setText(htmlLabel("Trip: ", "N/A"));
-			killsPerTripLabel.setText(htmlLabel("Kills/Trip: ", "N/A"));
+			kphLabel.set("KPH: ", "N/A");
+			killsLabel.set("Kills: ", "N/A");
+			avgKillLabel.set("Average Kill: ", "N/A");
+			fastestKillLabel.set("Fastest Kill: ", "N/A");
+			idleTimeLabel.set("Idle Time: ", "N/A");
+			sessionTimeLabel.set("Session Time: ", "N/A");
+			tripLabel.set("Trip: ", "N/A");
+			killsPerTripLabel.set("Kills/Trip: ", "N/A");
 			showTeamDeaths(false);
 			pauseResumeButton.setText("Pause");
 			calcModeButton.setText("Actual");
@@ -2434,22 +2442,35 @@ public class BossTrackerPanel extends PluginPanel
 		}
 
 		bossNameLabel.setText(display.getBoss().getBossName());
-		bossNameLabel.setForeground(session == null ? ENDED_COLOR : (session.isPaused() ? PAUSED_COLOR : ACTIVE_COLOR));
+		bossNameLabel.setForeground(Color.WHITE);
+		sessionStatusLabel.setVisible(true);
+		if (session == null)
+		{
+			setSessionStatus("Ended", ENDED_COLOR);
+		}
+		else if (session.isPaused())
+		{
+			setSessionStatus("Paused", PAUSED_COLOR);
+		}
+		else
+		{
+			setSessionStatus("Active", ACTIVE_COLOR);
+		}
 		sessionSlayerIconLabel.setVisible(display.isOnSlayerTask());
 		itemManager.getImage(display.getBoss().getIconItemId()).addTo(bossIconLabel);
 
-		kphLabel.setText(htmlLabel("KPH: ", TimeFormat.kph(display.getKillsPerHour(), config.kphMethod())));
-		killsLabel.setText(htmlLabel("Kills: ", String.valueOf(display.getKillsThisSession())));
-		avgKillLabel.setText(htmlLabel("Average Kill: ", TimeFormat.minutesSeconds(display.getAverageKillTimeSeconds())));
-		fastestKillLabel.setText(htmlLabel("Fastest Kill: ", TimeFormat.minutesSeconds(display.getFastestKillSeconds())));
-		idleTimeLabel.setText(htmlLabel("Idle Time: ", TimeFormat.minutesSeconds(display.getIdleSeconds())));
-		sessionTimeLabel.setText(htmlLabel("Session Time: ",
-			TimeFormat.minutesSeconds(session != null ? sessionManager.computeActualElapsedSeconds() : 0)));
+		kphLabel.set("KPH: ", TimeFormat.kph(display.getKillsPerHour(), config.kphMethod()));
+		killsLabel.set("Kills: ", String.valueOf(display.getKillsThisSession()));
+		avgKillLabel.set("Average Kill: ", TimeFormat.minutesSeconds(display.getAverageKillTimeSeconds()));
+		fastestKillLabel.set("Fastest Kill: ", TimeFormat.minutesSeconds(display.getFastestKillSeconds()));
+		idleTimeLabel.set("Idle Time: ", TimeFormat.minutesSeconds(display.getIdleSeconds()));
+		sessionTimeLabel.set("Session Time: ",
+			TimeFormat.minutesSeconds(session != null ? sessionManager.computeActualElapsedSeconds() : 0));
 
-		tripLabel.setText(htmlLabel("Trip: ", formatCurrentTrip(display)));
-		killsPerTripLabel.setText(htmlLabel("Kills/Trip: ", formatKillsPerTrip(display)));
+		tripLabel.set("Trip: ", formatCurrentTrip(display));
+		killsPerTripLabel.set("Kills/Trip: ", formatKillsPerTrip(display));
 		showTeamDeaths(display.getBoss().tracksTeamDeaths());
-		teamDeathsLabel.setText(htmlLabel("Team Deaths: ", formatTeamDeaths(display.getTeamDeaths(), display.getOwnDeaths())));
+		teamDeathsLabel.set("Team Deaths: ", formatTeamDeaths(display.getTeamDeaths(), display.getOwnDeaths()));
 
 		pauseResumeButton.setText(session != null && session.isPaused() ? "Resume" : "Pause");
 		calcModeButton.setText(display.getCalcMode() == CalcMode.VIRTUAL ? "Virtual" : "Actual");
@@ -2635,10 +2656,7 @@ public class BossTrackerPanel extends PluginPanel
 
 		for (ItemDropSearch.ItemMatch match : matches.subList(0, Math.min(matches.size(), MAX_ITEM_MATCHES)))
 		{
-			JPanel block = new JPanel(new BorderLayout(0, 4));
-			block.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-			block.setBorder(new CompoundBorder(new CompoundBorder(new EmptyBorder(0, 0, 4, 0),
-				new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49))), new EmptyBorder(4, 6, 6, 6)));
+			Card block = new Card(new BorderLayout(0, 6), new Insets(6, 8, 8, 8), PanelStyle.CARD_GAP);
 
 			JPanel header = new JPanel(new BorderLayout(6, 0));
 			header.setOpaque(false);
@@ -2661,11 +2679,12 @@ public class BossTrackerPanel extends PluginPanel
 				SessionHistoryEntry entry = drop.getEntry();
 				JPanel row = new JPanel(new BorderLayout(4, 0));
 				row.setOpaque(false);
-				JLabel where = new JLabel(htmlLabel(HISTORY_DATE_FORMAT.format(Instant.ofEpochMilli(entry.getEndedAtEpochMilli())) + "  ",
+				JLabel where = new JLabel(inlineLabel(HISTORY_DATE_FORMAT.format(Instant.ofEpochMilli(entry.getEndedAtEpochMilli())) + "  ",
 					entry.getBossName()));
 				JLabel quantity = new JLabel("x" + String.format("%,d", drop.getQuantity()));
 				where.setFont(FontManager.getRunescapeSmallFont());
 				quantity.setFont(FontManager.getRunescapeSmallFont());
+				quantity.setForeground(Color.WHITE);
 				row.add(where, BorderLayout.CENTER);
 				row.add(quantity, BorderLayout.EAST);
 				rows.add(row);
@@ -2718,20 +2737,11 @@ public class BossTrackerPanel extends PluginPanel
 			}
 		}
 
-		JPanel resultPanel = new JPanel(new BorderLayout())
-		{
-			@Override
-			public Dimension getMaximumSize()
-			{
-				return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-			}
-		};
-		resultPanel.setBorder(new CompoundBorder(new EmptyBorder(0, 0, 4, 0), new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49))));
-		resultPanel.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		Card resultPanel = new Card(new BorderLayout(), new Insets(0, 0, 0, 0), PanelStyle.CARD_GAP);
 
-		JPanel headerRow = new JPanel(new BorderLayout());
+		JPanel headerRow = new JPanel(new BorderLayout(8, 0));
 		headerRow.setOpaque(false);
-		headerRow.setBorder(new EmptyBorder(4, 6, 4, 6));
+		headerRow.setBorder(new EmptyBorder(8, 8, 6, 8));
 
 		JLabel nameLabel = new JLabel(boss.getBossName());
 		nameLabel.setFont(FontManager.getRunescapeBoldFont());
@@ -2739,7 +2749,7 @@ public class BossTrackerPanel extends PluginPanel
 		itemManager.getImage(boss.getIconItemId()).addTo(iconLabel);
 
 		JButton deleteButton = new JButton("Delete Data");
-		styleButton(deleteButton);
+		styleButton(deleteButton, PanelStyle.DANGER);
 		deleteButton.setEnabled(stats.getKillsTracked() > 0 || !lootMap.isEmpty() || !extras.isEmpty());
 		deleteButton.addActionListener(e ->
 		{
@@ -2759,7 +2769,8 @@ public class BossTrackerPanel extends PluginPanel
 		JPanel detailPanel = new JPanel();
 		detailPanel.setLayout(new BoxLayout(detailPanel, BoxLayout.Y_AXIS));
 		detailPanel.setOpaque(false);
-		detailPanel.setBorder(new EmptyBorder(0, 8, 6, 8));
+		detailPanel.setBorder(new EmptyBorder(0, 8, 8, 8));
+		detailPanel.add(sectionDivider());
 
 		if (stats.getKillsTracked() == 0)
 		{
@@ -2773,11 +2784,11 @@ public class BossTrackerPanel extends PluginPanel
 			double avgKillSeconds = (double) stats.getTotalTimeActualSeconds() / stats.getKillsTracked();
 			double kph = avgKillSeconds > 0 ? 3600.0 / avgKillSeconds : 0;
 
-			JLabel totalKcLabel = new JLabel(htmlLabel("Total KC: ", String.valueOf(stats.getTotalKc())));
-			JLabel killsTrackedLabel = new JLabel(htmlLabel("Kills Tracked: ", String.valueOf(stats.getKillsTracked())));
-			JLabel avgKphLabel = new JLabel(htmlLabel("Average KPH: ", TimeFormat.kph(kph, config.kphMethod())));
-			JLabel fastestKillLabel = new JLabel(htmlLabel("Fastest Kill: ", TimeFormat.minutesSeconds(fastestKill)));
-			JLabel totalTrackedTimeLabel = new JLabel(htmlLabel("Total Tracked Time: ", TimeFormat.minutesSeconds((int) stats.getTotalTimeActualSeconds())));
+			StatRow totalKcLabel = new StatRow("Total KC: ", String.valueOf(stats.getTotalKc()));
+			StatRow killsTrackedLabel = new StatRow("Kills Tracked: ", String.valueOf(stats.getKillsTracked()));
+			StatRow avgKphLabel = new StatRow("Average KPH: ", TimeFormat.kph(kph, config.kphMethod()));
+			StatRow fastestKillLabel = new StatRow("Fastest Kill: ", TimeFormat.minutesSeconds(fastestKill));
+			StatRow totalTrackedTimeLabel = new StatRow("Total Tracked Time: ", TimeFormat.minutesSeconds((int) stats.getTotalTimeActualSeconds()));
 			detailPanel.add(createStatsPanel(totalKcLabel, killsTrackedLabel, avgKphLabel, fastestKillLabel, totalTrackedTimeLabel));
 		}
 
@@ -2809,9 +2820,9 @@ public class BossTrackerPanel extends PluginPanel
 			// per-kill figure whenever that counter was unset - which was always, as nothing
 			// ever wrote it. killsTracked is the real count and is already on disk.
 			int kills = stats.getKillsTracked();
-			JLabel gpPerKillLabel = new JLabel(htmlLabel("GP/Kill: ",
-				kills > 0 ? GpFormat.compact(totalGp / kills) : "N/A"));
-			JLabel totalGpLabel = new JLabel(htmlLabel("Total GP: ", GpFormat.compact(totalGp)));
+			StatRow gpPerKillLabel = new StatRow("GP/Kill: ",
+				kills > 0 ? GpFormat.compact(totalGp / kills) : "N/A");
+			StatRow totalGpLabel = new StatRow("Total GP: ", GpFormat.compact(totalGp));
 			totalGpLabel.setToolTipText(earnedTooltip(null, totalGpNow));
 			if (kills > 0)
 			{
@@ -2821,9 +2832,9 @@ public class BossTrackerPanel extends PluginPanel
 			{
 				double afterSplits = totalGp + lifetimeSplitAdjustment(boss, true);
 				double afterSplitsNow = totalGpNow + lifetimeSplitAdjustment(boss, false);
-				JLabel splitGpPerKillLabel = new JLabel(htmlLabel("Split GP/Kill: ",
-					kills > 0 ? GpFormat.compact(afterSplits / kills) : "N/A"));
-				JLabel afterSplitsLabel = new JLabel(htmlLabel("After Splits: ", GpFormat.compact(afterSplits)));
+				StatRow splitGpPerKillLabel = new StatRow("Split GP/Kill: ",
+					kills > 0 ? GpFormat.compact(afterSplits / kills) : "N/A");
+				StatRow afterSplitsLabel = new StatRow("After Splits: ", GpFormat.compact(afterSplits));
 				afterSplitsLabel.setToolTipText(earnedTooltip(
 					"After your uniques' splits (less GE tax on split items) and your shares of teammates' uniques", afterSplitsNow));
 				if (kills > 0)
@@ -2859,11 +2870,7 @@ public class BossTrackerPanel extends PluginPanel
 				itemLabel.setToolTipText(tooltip);
 				itemManager.getImage(item.getKey(), item.getValue(), item.getValue() > 1).addTo(itemLabel);
 
-				JPanel slot = new JPanel(new BorderLayout());
-				slot.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-				slot.setBorder(new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49)));
-				slot.setPreferredSize(new Dimension(40, 40));
-				slot.add(itemLabel, BorderLayout.CENTER);
+				JPanel slot = new ItemSlot(itemLabel);
 				lootGrid.add(slot);
 			}
 			detailPanel.add(lootGrid);
@@ -2970,9 +2977,8 @@ public class BossTrackerPanel extends PluginPanel
 	/** Switches the boss search between one grid of all its loot and a grid per section. */
 	private JPanel buildLookupGroupToggle()
 	{
-		JToggleButton button = createDarkToggleButton("Group Loot");
+		JToggleButton button = createChipToggle("Group Loot");
 		button.setSelected(lookupLootGrouped);
-		button.setFocusPainted(false);
 		button.setToolTipText("Show minion, perfect-kill, cache and supply loot in the main grid and totals");
 		button.addActionListener(e ->
 		{
@@ -2981,36 +2987,17 @@ public class BossTrackerPanel extends PluginPanel
 			refreshSearchPanel();
 		});
 
-		JPanel row = new JPanel(new GridLayout(1, 1))
-		{
-			@Override
-			public Dimension getMaximumSize()
-			{
-				return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-			}
-		};
+		JPanel row = new PanelStyle.FullWidthPanel(new BorderLayout());
 		row.setOpaque(false);
-		row.setBorder(new EmptyBorder(6, 0, 4, 0));
-		row.add(button);
+		row.setBorder(new EmptyBorder(6, 0, 2, 0));
+		row.add(button, BorderLayout.EAST);
 		return row;
 	}
 
 	/** A thin full-width line between two sections of a panel. */
 	private static JPanel sectionDivider()
 	{
-		JPanel divider = new JPanel()
-		{
-			@Override
-			public Dimension getMaximumSize()
-			{
-				return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-			}
-		};
-		// Left at the default centre alignment, like the panels around it: BoxLayout
-		// squeezes a left-aligned child into half the width when its siblings are centred.
-		divider.setOpaque(false);
-		divider.setBorder(new CompoundBorder(new EmptyBorder(6, 0, 6, 0), new MatteBorder(1, 0, 0, 0, new Color(49, 49, 49))));
-		return divider;
+		return PanelStyle.divider();
 	}
 
 	private static final int HISTORY_VALUE_TIERS = 5;
@@ -3060,9 +3047,9 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			dryText = streak.getKills() + " kills";
 		}
-		List<JLabel> labels = dryStreakLabels("Dry Streak: ", dryText, "Last Unique: ", streak);
+		List<StatRow> labels = dryStreakLabels("Dry Streak: ", dryText, "Last Unique: ", streak);
 		labels.get(0).setToolTipText("Kills since a pet, a raid cosmetic or similar rare drop, or a drop worth 1m+ each, from saved sessions");
-		return createStatsPanel(labels.toArray(new JLabel[0]));
+		return createStatsPanel(labels.toArray(new StatRow[0]));
 	}
 
 	/**
@@ -3082,18 +3069,18 @@ public class BossTrackerPanel extends PluginPanel
 			priceCache.isTradeable(itemId) && NotableDrops.isNotable(boss, itemId, historyPrice(entry, itemId));
 
 		DryStreak yours = DryStreak.compute(sessions, isPurple);
-		List<JLabel> labels = new ArrayList<>(dryStreakLabels("Your Purple Streak: ", yours.killsSince(currentKc) + " kills",
+		List<StatRow> labels = new ArrayList<>(dryStreakLabels("Your Purple Streak: ", yours.killsSince(currentKc) + " kills",
 			"Your Last Purple: ", yours));
 		labels.get(0).setToolTipText("Kills since a tradeable unique in your name. Teammates' uniques don't count.");
 
 		DryStreak team = DryStreak.compute(sessions, isPurple, true);
-		List<JLabel> teamLabels = dryStreakLabels("Team Purple Streak: ", team.killsSince(currentKc) + " kills",
+		List<StatRow> teamLabels = dryStreakLabels("Team Purple Streak: ", team.killsSince(currentKc) + " kills",
 			"Team's Last Purple: ", team);
 		teamLabels.get(0).setToolTipText("Kills since anyone got a tradeable unique: yours, or a teammate's you added");
 		// When your purple was the team's last one, its item and date are already shown above.
 		boolean sameLast = !team.isLastUniqueTeammates() && team.getLastUniqueAtEpochMilli() == yours.getLastUniqueAtEpochMilli();
 		labels.addAll(sameLast ? teamLabels.subList(0, 1) : teamLabels);
-		return createStatsPanel(labels.toArray(new JLabel[0]));
+		return createStatsPanel(labels.toArray(new StatRow[0]));
 	}
 
 	/** The live session's loot and teammates' uniques, as if it were saved now, for the streaks to count. */
@@ -3111,24 +3098,24 @@ public class BossTrackerPanel extends PluginPanel
 	}
 
 	/** A streak's line, then its last unique and when it dropped. */
-	private List<JLabel> dryStreakLabels(String streakName, String dryText, String lastName, DryStreak streak)
+	private List<StatRow> dryStreakLabels(String streakName, String dryText, String lastName, DryStreak streak)
 	{
-		JLabel dryLabel = new JLabel(htmlLabel(streakName, dryText));
+		StatRow dryLabel = new StatRow(streakName, dryText);
 		if (!streak.hasUnique())
 		{
-			return Arrays.asList(dryLabel, new JLabel(htmlLabel(lastName, "None in saved sessions")));
+			return Arrays.asList(dryLabel, new StatRow(lastName, "None in saved sessions"));
 		}
 		// The date gets its own line: beside a long item name it wraps.
 		String lastText = streak.isLastUniqueTeammates() ? streak.getTeammateItemName() + " (teammate's)"
 			: priceCache.getName(streak.getLastUniqueItemId());
-		JLabel lastLabel = new JLabel(htmlLabel(lastName, lastText));
+		StatRow lastLabel = new StatRow(lastName, lastText);
 		String dropped = streak.getLastUniqueAtEpochMilli() == LIVE_SESSION_ENDED_AT ? "This session"
 			: HISTORY_DAY_FORMAT.format(Instant.ofEpochMilli(streak.getLastUniqueAtEpochMilli()));
 		if (streak.getLastUniqueKillCount() > 0)
 		{
 			dropped += " · KC " + streak.getLastUniqueKillCount();
 		}
-		JLabel dateLabel = new JLabel(htmlLabel("Dropped: ", dropped));
+		StatRow dateLabel = new StatRow("Dropped: ", dropped);
 		return Arrays.asList(dryLabel, lastLabel, dateLabel);
 	}
 
@@ -3575,9 +3562,10 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			total += historySplitValue(entry);
 		}
-		JLabel label = new JLabel(htmlLabel(range.getLabel() + "  ",
-			sessions.size() + (sessions.size() == 1 ? " session · " : " sessions · ") + GpFormat.abbreviated(total)));
-		label.setFont(FontManager.getRunescapeBoldFont());
+		StatRow label = new StatRow(range.getLabel(),
+			sessions.size() + (sessions.size() == 1 ? " session · " : " sessions · ") + GpFormat.abbreviated(total));
+		label.setStatFont(FontManager.getRunescapeBoldFont());
+		label.setKeyColor(Color.WHITE);
 
 		JPanel header = new JPanel(new BorderLayout())
 		{
@@ -3588,7 +3576,7 @@ public class BossTrackerPanel extends PluginPanel
 			}
 		};
 		header.setOpaque(false);
-		header.setBorder(new EmptyBorder(2, 2, 4, 2));
+		header.setBorder(new EmptyBorder(2, 2, 6, 2));
 		header.add(label, BorderLayout.CENTER);
 		return header;
 	}
@@ -3600,9 +3588,10 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			total += historySplitValue(entry);
 		}
-		JLabel label = new JLabel(htmlLabel(HISTORY_DAY_FORMAT.format(Instant.ofEpochMilli(day.get(0).getEndedAtEpochMilli())) + "  ",
-			day.size() + (day.size() == 1 ? " session · " : " sessions · ") + GpFormat.abbreviated(total)));
-		label.setFont(FontManager.getRunescapeSmallFont());
+		StatRow label = new StatRow(HISTORY_DAY_FORMAT.format(Instant.ofEpochMilli(day.get(0).getEndedAtEpochMilli())).toUpperCase(),
+			day.size() + (day.size() == 1 ? " session · " : " sessions · ") + GpFormat.abbreviated(total));
+		label.setStatFont(FontManager.getRunescapeSmallFont());
+		label.setValueColor(PanelStyle.MUTED);
 
 		JPanel header = new JPanel(new BorderLayout())
 		{
@@ -3613,7 +3602,7 @@ public class BossTrackerPanel extends PluginPanel
 			}
 		};
 		header.setOpaque(false);
-		header.setBorder(new EmptyBorder(6, 2, 3, 2));
+		header.setBorder(new EmptyBorder(8, 2, 4, 2));
 		header.add(label, BorderLayout.CENTER);
 		return header;
 	}
@@ -3630,28 +3619,18 @@ public class BossTrackerPanel extends PluginPanel
 		LootSummary summary = LootSummary.of(sessions, this::historyPrice);
 		LootSummary.Section loot = summary.getLoot();
 
-		JPanel block = new JPanel(new BorderLayout())
-		{
-			@Override
-			public Dimension getMaximumSize()
-			{
-				return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-			}
-		};
-		block.setBorder(new CompoundBorder(new EmptyBorder(0, 0, 4, 0), new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49))));
-		block.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		Card block = new Card(new BorderLayout(), new Insets(0, 0, 0, 0), PanelStyle.CARD_GAP);
 
-		JToggleButton expandButton = new JToggleButton("Loot Summary");
-		expandButton.setHorizontalAlignment(SwingConstants.LEFT);
+		JToggleButton expandButton = PanelStyle.rowButton("Loot Summary", Color.WHITE);
+		expandButton.setFont(FontManager.getRunescapeBoldFont());
 		expandButton.setSelected(expandedLootSummaries.contains(key));
-		styleButton(expandButton);
 		expandButton.setToolTipText("Everything these sessions dropped, valued at each session's prices");
 
 		JLabel overview = new JLabel(summary.getSessions() + (summary.getSessions() == 1 ? " session · " : " sessions · ")
 			+ summary.getKills() + (summary.getKills() == 1 ? " kill · " : " kills · ") + GpFormat.abbreviated(loot.getTotalValue()));
 		overview.setFont(FontManager.getRunescapeSmallFont());
 		overview.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		overview.setBorder(new EmptyBorder(2, 8, 2, 8));
+		overview.setBorder(new EmptyBorder(0, 6, 6, 6));
 
 		JPanel header = new JPanel(new BorderLayout());
 		header.setOpaque(false);
@@ -3704,11 +3683,11 @@ public class BossTrackerPanel extends PluginPanel
 
 		int kills = summary.getKills();
 		double totalGp = loot.getTotalValue();
-		List<JLabel> stats = new ArrayList<>(Arrays.asList(
-			new JLabel(htmlLabel("Kills: ", String.format("%,d", kills))),
-			new JLabel(htmlLabel("Time: ", TimeFormat.minutesSeconds((int) Math.min(summary.getSeconds(), Integer.MAX_VALUE)))),
-			new JLabel(htmlLabel("GP/Kill: ", kills > 0 ? GpFormat.compact(totalGp / kills) : "N/A")),
-			new JLabel(htmlLabel("Total GP: ", GpFormat.compact(totalGp)))));
+		List<StatRow> stats = new ArrayList<>(Arrays.asList(
+			new StatRow("Kills: ", String.format("%,d", kills)),
+			new StatRow("Time: ", TimeFormat.minutesSeconds((int) Math.min(summary.getSeconds(), Integer.MAX_VALUE))),
+			new StatRow("GP/Kill: ", kills > 0 ? GpFormat.compact(totalGp / kills) : "N/A"),
+			new StatRow("Total GP: ", GpFormat.compact(totalGp))));
 		double afterSplits = 0;
 		for (SessionHistoryEntry entry : sessions)
 		{
@@ -3716,11 +3695,11 @@ public class BossTrackerPanel extends PluginPanel
 		}
 		if (Math.abs(afterSplits - totalGp) >= 1)
 		{
-			JLabel afterSplitsLabel = new JLabel(htmlLabel("After Splits: ", GpFormat.compact(afterSplits)));
+			StatRow afterSplitsLabel = new StatRow("After Splits: ", GpFormat.compact(afterSplits));
 			afterSplitsLabel.setToolTipText("After your uniques' splits (less GE tax on split items) and your shares of teammates' uniques");
 			stats.add(afterSplitsLabel);
 		}
-		detailPanel.add(createStatsPanel(stats.toArray(new JLabel[0])));
+		detailPanel.add(createStatsPanel(stats.toArray(new StatRow[0])));
 
 		if (!loot.isEmpty())
 		{
@@ -3737,11 +3716,7 @@ public class BossTrackerPanel extends PluginPanel
 				itemLabel.setToolTipText(buildLootTooltip(itemId, quantity, loot.averagePrice(itemId), loot.getValues().get(itemId)));
 				itemManager.getImage(itemId, quantity, quantity > 1).addTo(itemLabel);
 
-				JPanel slot = new JPanel(new BorderLayout());
-				slot.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-				slot.setBorder(new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49)));
-				slot.setPreferredSize(new Dimension(40, 40));
-				slot.add(itemLabel, BorderLayout.CENTER);
+				JPanel slot = new ItemSlot(itemLabel);
 				lootGrid.add(slot);
 			}
 			detailPanel.add(lootGrid);
@@ -3871,7 +3846,7 @@ public class BossTrackerPanel extends PluginPanel
 	private JLabel smallBossIcon(Boss boss)
 	{
 		JLabel label = new JLabel();
-		label.setBorder(new EmptyBorder(0, 4, 0, 2));
+		label.setBorder(new EmptyBorder(0, 5, 0, 0));
 		AsyncBufferedImage image = itemManager.getImage(boss.getIconItemId());
 		Runnable apply = () -> label.setIcon(new ImageIcon(ImageUtil.resizeImage(image, 18, 16)));
 		image.onLoaded(apply);
@@ -3881,16 +3856,7 @@ public class BossTrackerPanel extends PluginPanel
 
 	private JPanel buildHistoryEntryPanel(SessionHistoryEntry entry)
 	{
-		JPanel entryPanel = new JPanel(new BorderLayout())
-		{
-			@Override
-			public Dimension getMaximumSize()
-			{
-				return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-			}
-		};
-		entryPanel.setBorder(new CompoundBorder(new EmptyBorder(0, 0, 4, 0), new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49))));
-		entryPanel.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		Card entryPanel = new Card(new BorderLayout(), new Insets(0, 3, 0, 0), PanelStyle.CARD_GAP);
 
 		JPanel headerContainer = new JPanel(new BorderLayout());
 		headerContainer.setOpaque(false);
@@ -3909,25 +3875,29 @@ public class BossTrackerPanel extends PluginPanel
 
 		// The kill count sits on the date line so longer boss names fit; the tooltip has both.
 		String killsText = entry.getKillsThisSession() + (entry.getKillsThisSession() == 1 ? " kill" : " kills");
-		JToggleButton expandButton = new JToggleButton(entry.getBossName());
-		expandButton.setHorizontalAlignment(SwingConstants.LEFT);
-		expandButton.setSelected(expandedHistoryEntryIds.contains(entry.getEndedAtEpochMilli()));
-
 		// Coloured by what the player kept: a split unique counts only their share of it
 		int valueTier = historyTierMet(totalGp - UniqueSplits.givenAway(entry.getLootItemQuantities(), entry.getUniqueSplits(),
 			itemId -> historyPrice(entry, itemId)));
 		Color valueColor = valueTier == 0 ? null : historyTierColor(valueTier);
-		styleButton(expandButton, valueColor != null ? valueColor : Color.WHITE);
+		JToggleButton expandButton = PanelStyle.rowButton(entry.getBossName(), valueColor != null ? valueColor : Color.WHITE);
+		expandButton.setSelected(expandedHistoryEntryIds.contains(entry.getEndedAtEpochMilli()));
 		// A teammate's unique isn't in the loot total, so the player's share of it fades in
-		// separately, when it reaches a higher tier than the session's own loot.
+		// separately, when it reaches a higher tier than the session's own loot. The stripe down
+		// the row's edge carries the same colours, so a good session stands out at a glance.
 		int splitTier = historyTierMet(UniqueSplits.teammateShares(entry.getTeammateUniques()));
 		if (entry.isPetObtained())
 		{
 			expandButton.setText(gradientHtml(expandButton.getText(), valueColor != null ? valueColor : Color.WHITE, PET_GOLD));
+			entryPanel.setAccent(valueColor != null ? valueColor : PET_GOLD, PET_GOLD);
 		}
 		else if (historyTierThreshold(splitTier) > historyTierThreshold(valueTier))
 		{
 			expandButton.setText(gradientHtml(expandButton.getText(), valueColor != null ? valueColor : Color.WHITE, historyTierColor(splitTier)));
+			entryPanel.setAccent(valueColor != null ? valueColor : historyTierColor(splitTier), historyTierColor(splitTier));
+		}
+		else if (valueColor != null)
+		{
+			entryPanel.setAccent(valueColor, null);
 		}
 		String title = entry.getBossName() + " - " + killsText;
 		String notableDrops = buildNotableDropsTooltip(entry);
@@ -3936,8 +3906,12 @@ public class BossTrackerPanel extends PluginPanel
 
 		JButton deleteButton = new JButton("✕");
 		deleteButton.setToolTipText("Delete this session");
-		styleButton(deleteButton);
-		deleteButton.setPreferredSize(new Dimension(28, deleteButton.getPreferredSize().height));
+		deleteButton.setContentAreaFilled(false);
+		deleteButton.setBorderPainted(false);
+		deleteButton.setFocusPainted(false);
+		deleteButton.setMargin(new Insets(0, 0, 0, 0));
+		deleteButton.setPreferredSize(new Dimension(24, 20));
+		PanelStyle.hoverForeground(deleteButton, PanelStyle.SUBTLE, PanelStyle.DANGER);
 		deleteButton.addActionListener(e ->
 		{
 			int confirm = JOptionPane.showConfirmDialog(this,
@@ -3952,9 +3926,9 @@ public class BossTrackerPanel extends PluginPanel
 			}
 		});
 
-		JPanel eastControls = new JPanel(new BorderLayout(4, 0));
-		eastControls.setOpaque(true);
-		eastControls.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		JPanel eastControls = new JPanel(new BorderLayout(2, 0));
+		eastControls.setOpaque(false);
+		eastControls.setBorder(new EmptyBorder(0, 0, 0, 2));
 		if (entry.isOnSlayerTask())
 		{
 			JLabel slayerIconLabel = new JLabel(new ImageIcon(slayerIcon));
@@ -3975,7 +3949,7 @@ public class BossTrackerPanel extends PluginPanel
 		JLabel dateLabel = new JLabel(dateText + " · " + killsText);
 		dateLabel.setFont(FontManager.getRunescapeSmallFont());
 		dateLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		dateLabel.setBorder(new EmptyBorder(2, 8, 2, 8));
+		dateLabel.setBorder(new EmptyBorder(0, 6, 6, 6));
 
 		headerContainer.add(headerRow, BorderLayout.NORTH);
 		headerContainer.add(dateLabel, BorderLayout.SOUTH);
@@ -4030,16 +4004,16 @@ public class BossTrackerPanel extends PluginPanel
 		detailPanel.setOpaque(false);
 		detailPanel.setBorder(new EmptyBorder(10, 8, 6, 8));
 
-		JLabel kphStatLabel = new JLabel(htmlLabel("KPH: ", TimeFormat.kph(entry.getKillsPerHour(), config.kphMethod())));
-		JLabel sessionTimeStatLabel = new JLabel(htmlLabel("Session Time: ", TimeFormat.minutesSeconds(entry.getSessionDurationSeconds())));
-		JLabel avgKillStatLabel = new JLabel(htmlLabel("Average Kill: ", TimeFormat.minutesSeconds(entry.getAverageKillTimeSeconds())));
-		JLabel fastestKillStatLabel = new JLabel(htmlLabel("Fastest Kill: ", TimeFormat.minutesSeconds(entry.getFastestKillSeconds())));
-		JLabel idleTimeStatLabel = new JLabel(htmlLabel("Idle Time: ", TimeFormat.minutesSeconds(entry.getIdleSeconds())));
+		StatRow kphStatLabel = new StatRow("KPH: ", TimeFormat.kph(entry.getKillsPerHour(), config.kphMethod()));
+		StatRow sessionTimeStatLabel = new StatRow("Session Time: ", TimeFormat.minutesSeconds(entry.getSessionDurationSeconds()));
+		StatRow avgKillStatLabel = new StatRow("Average Kill: ", TimeFormat.minutesSeconds(entry.getAverageKillTimeSeconds()));
+		StatRow fastestKillStatLabel = new StatRow("Fastest Kill: ", TimeFormat.minutesSeconds(entry.getFastestKillSeconds()));
+		StatRow idleTimeStatLabel = new StatRow("Idle Time: ", TimeFormat.minutesSeconds(entry.getIdleSeconds()));
 		Boss entryBoss = Boss.byName(entry.getBossName());
 		boolean raid = entryBoss != null && entryBoss.isRaid();
 		if (entryBoss != null && entryBoss.tracksTeamDeaths())
 		{
-			JLabel teamDeathsStatLabel = new JLabel(htmlLabel("Team Deaths: ", formatTeamDeaths(entry.getTeamDeaths(), entry.getOwnDeaths())));
+			StatRow teamDeathsStatLabel = new StatRow("Team Deaths: ", formatTeamDeaths(entry.getTeamDeaths(), entry.getOwnDeaths()));
 			teamDeathsStatLabel.setToolTipText("Deaths across this session's clears; runs that wipe aren't counted");
 			detailPanel.add(createStatsPanel(kphStatLabel, sessionTimeStatLabel, avgKillStatLabel, fastestKillStatLabel, idleTimeStatLabel,
 				teamDeathsStatLabel));
@@ -4065,38 +4039,24 @@ public class BossTrackerPanel extends PluginPanel
 			JPanel lootSection = new JPanel();
 			lootSection.setLayout(new BoxLayout(lootSection, BoxLayout.Y_AXIS));
 			lootSection.setOpaque(false);
-			lootSection.setBorder(new CompoundBorder(new MatteBorder(1, 0, 0, 0, new Color(49, 49, 49)), new EmptyBorder(8, 0, 0, 0)));
+			lootSection.add(PanelStyle.sectionHeader("Loot", null));
 
-			JPanel lootStatsRow = new JPanel(new GridLayout(1, 2));
-			lootStatsRow.setOpaque(false);
-			JLabel gpPerKillLabel = new JLabel(htmlLabelStacked("GP/Kill", kills > 0 ? GpFormat.exact(totalGp / kills) : "N/A", "left"));
-			JLabel totalGpLabel = new JLabel(htmlLabelStacked("Total GP", GpFormat.exact(totalGp), "right"));
-			gpPerKillLabel.setFont(FontManager.getRunescapeSmallFont());
-			totalGpLabel.setFont(FontManager.getRunescapeSmallFont());
-			gpPerKillLabel.setHorizontalAlignment(SwingConstants.LEFT);
-			totalGpLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-			lootStatsRow.add(gpPerKillLabel);
-			lootStatsRow.add(totalGpLabel);
-			lootSection.add(lootStatsRow);
+			StatTile gpPerKillLabel = new StatTile("GP/Kill", kills > 0 ? GpFormat.exact(totalGp / kills) : "N/A");
+			StatTile totalGpLabel = new StatTile("Total GP", GpFormat.exact(totalGp));
+			lootSection.add(StatTile.row(gpPerKillLabel, totalGpLabel));
 			if (raid && hasUniques(entryBoss, entry.getLootItemQuantities(), itemId -> historyPrice(entry, itemId), entry.getTeammateUniques()))
 			{
 				double afterSplits = UniqueSplits.afterSplits(totalGp, entry.getLootItemQuantities(), entry.getUniqueSplits(),
 					entry.getTeammateUniques(), itemId -> historyPrice(entry, itemId));
-				JPanel splitStatsRow = new JPanel(new GridLayout(1, 2));
-				splitStatsRow.setOpaque(false);
-				splitStatsRow.setBorder(new EmptyBorder(4, 0, 0, 0));
-				splitStatsRow.setToolTipText("After your uniques' splits (less GE tax on split items) and your shares of teammates' uniques");
-				JLabel splitGpPerKillLabel = new JLabel(htmlLabelStacked("Split GP/Kill", kills > 0 ? GpFormat.exact(afterSplits / kills) : "N/A", "left"));
-				JLabel afterSplitsLabel = new JLabel(htmlLabelStacked("After Splits", GpFormat.exact(afterSplits), "right"));
-				splitGpPerKillLabel.setFont(FontManager.getRunescapeSmallFont());
-				afterSplitsLabel.setFont(FontManager.getRunescapeSmallFont());
-				splitGpPerKillLabel.setHorizontalAlignment(SwingConstants.LEFT);
-				afterSplitsLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-				splitStatsRow.add(splitGpPerKillLabel);
-				splitStatsRow.add(afterSplitsLabel);
-				lootSection.add(splitStatsRow);
+				String splitTooltip = "After your uniques' splits (less GE tax on split items) and your shares of teammates' uniques";
+				StatTile splitGpPerKillLabel = new StatTile("Split GP/Kill", kills > 0 ? GpFormat.exact(afterSplits / kills) : "N/A");
+				StatTile afterSplitsLabel = new StatTile("After Splits", GpFormat.exact(afterSplits));
+				splitGpPerKillLabel.setToolTipText(splitTooltip);
+				afterSplitsLabel.setToolTipText(splitTooltip);
+				lootSection.add(Box.createRigidArea(new Dimension(0, 4)));
+				lootSection.add(StatTile.row(splitGpPerKillLabel, afterSplitsLabel));
 			}
-			lootSection.add(Box.createRigidArea(new Dimension(0, 10)));
+			lootSection.add(Box.createRigidArea(new Dimension(0, 8)));
 
 			JPanel lootGrid = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
 			lootGrid.setOpaque(false);
@@ -4116,11 +4076,7 @@ public class BossTrackerPanel extends PluginPanel
 					itemLabel.setComponentPopupMenu(menu);
 				}
 
-				JPanel slot = new JPanel(new BorderLayout());
-				slot.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-				slot.setBorder(new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49)));
-				slot.setPreferredSize(new Dimension(40, 40));
-				slot.add(itemLabel, BorderLayout.CENTER);
+				JPanel slot = new ItemSlot(itemLabel);
 				lootGrid.add(slot);
 			}
 			lootSection.add(lootGrid);
@@ -4130,25 +4086,25 @@ public class BossTrackerPanel extends PluginPanel
 		if (entry.getMinionLootItemQuantities() != null && !entry.getMinionLootItemQuantities().isEmpty())
 		{
 			detailPanel.add(Box.createRigidArea(new Dimension(0, 8)));
-			detailPanel.add(buildHistoryExtraSection(entry, entry.getMinionLootItemQuantities(),
+			detailPanel.add(buildHistoryExtraSection(entry, "Minion Loot", entry.getMinionLootItemQuantities(),
 				"Minion Kills", entry.getMinionKills(), "Minion GP"));
 		}
 		if (entry.getPerfectBonusItemQuantities() != null && !entry.getPerfectBonusItemQuantities().isEmpty())
 		{
 			detailPanel.add(Box.createRigidArea(new Dimension(0, 8)));
-			detailPanel.add(buildHistoryExtraSection(entry, entry.getPerfectBonusItemQuantities(),
+			detailPanel.add(buildHistoryExtraSection(entry, "Perfect Kill Bonus", entry.getPerfectBonusItemQuantities(),
 				"Perfect Kills", entry.getPerfectKills(), "Bonus GP"));
 		}
 		if (entry.getCacheLootItemQuantities() != null && !entry.getCacheLootItemQuantities().isEmpty())
 		{
 			detailPanel.add(Box.createRigidArea(new Dimension(0, 8)));
-			detailPanel.add(buildHistoryExtraSection(entry, entry.getCacheLootItemQuantities(),
+			detailPanel.add(buildHistoryExtraSection(entry, "Cache Loot", entry.getCacheLootItemQuantities(),
 				"Caches Opened", entry.getCachesOpened(), "Cache GP"));
 		}
 		if (entry.getSupplyItemQuantities() != null && !entry.getSupplyItemQuantities().isEmpty())
 		{
 			detailPanel.add(Box.createRigidArea(new Dimension(0, 8)));
-			detailPanel.add(buildHistoryExtraSection(entry, entry.getSupplyItemQuantities(),
+			detailPanel.add(buildHistoryExtraSection(entry, "Supplies", entry.getSupplyItemQuantities(),
 				"Supply Drops", entry.getSupplyDrops(), "Supplies GP"));
 		}
 		if (raid)
@@ -4179,7 +4135,7 @@ public class BossTrackerPanel extends PluginPanel
 
 		JPanel section = new JPanel(new BorderLayout(0, 6));
 		section.setOpaque(false);
-		section.setBorder(new CompoundBorder(new MatteBorder(1, 0, 0, 0, new Color(49, 49, 49)), new EmptyBorder(8, 0, 0, 0)));
+		section.add(PanelStyle.sectionHeader("Notes", null), BorderLayout.NORTH);
 
 		if (!notes.isEmpty())
 		{
@@ -4207,10 +4163,10 @@ public class BossTrackerPanel extends PluginPanel
 	 * A saved session's minion drops or perfect-kill bonus, laid out like its loot section: kills
 	 * and total value, then the items, highest value first.
 	 */
-	private JPanel buildHistoryExtraSection(SessionHistoryEntry entry, Map<Integer, Integer> extraLoot, String killsKey,
+	private JPanel buildHistoryExtraSection(SessionHistoryEntry entry, String title, Map<Integer, Integer> extraLoot, String killsKey,
 		int kills, String gpKey)
 	{
-		return buildExtraLootSection(null, extraLoot, killsKey, kills, gpKey, itemId -> historyPrice(entry, itemId));
+		return buildExtraLootSection(title, extraLoot, killsKey, kills, gpKey, itemId -> historyPrice(entry, itemId));
 	}
 
 	/**
@@ -4250,37 +4206,20 @@ public class BossTrackerPanel extends PluginPanel
 		JPanel section = new JPanel();
 		section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
 		section.setOpaque(false);
-		section.setBorder(new CompoundBorder(new MatteBorder(1, 0, 0, 0, new Color(49, 49, 49)), new EmptyBorder(8, 0, 0, 0)));
 
 		if (title != null)
 		{
-			JLabel titleLabel = new JLabel(title);
-			titleLabel.setFont(FontManager.getRunescapeSmallFont());
-			titleLabel.setForeground(Color.WHITE);
-			// A full-width row, so the title sits flush left like the stats beneath it.
-			JPanel titleRow = new JPanel(new BorderLayout());
-			titleRow.setOpaque(false);
-			titleRow.setBorder(new EmptyBorder(0, 0, 4, 0));
-			titleRow.add(titleLabel, BorderLayout.WEST);
-			section.add(titleRow);
+			section.add(PanelStyle.sectionHeader(title, null));
 		}
 
-		JPanel statsRow = new JPanel(new GridLayout(1, 2));
-		statsRow.setOpaque(false);
-		JLabel killsLabel = new JLabel(htmlLabelStacked(killsKey, String.valueOf(kills), "left"));
-		JLabel totalGpLabel = new JLabel(htmlLabelStacked(gpKey, GpFormat.exact(totalGp), "right"));
+		StatTile killsLabel = new StatTile(killsKey, String.valueOf(kills));
+		StatTile totalGpLabel = new StatTile(gpKey, GpFormat.exact(totalGp));
 		if (showWorthNow)
 		{
 			totalGpLabel.setToolTipText(earnedTooltip(null, totalGpNow));
 		}
-		killsLabel.setFont(FontManager.getRunescapeSmallFont());
-		totalGpLabel.setFont(FontManager.getRunescapeSmallFont());
-		killsLabel.setHorizontalAlignment(SwingConstants.LEFT);
-		totalGpLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-		statsRow.add(killsLabel);
-		statsRow.add(totalGpLabel);
-		section.add(statsRow);
-		section.add(Box.createRigidArea(new Dimension(0, 10)));
+		section.add(StatTile.row(killsLabel, totalGpLabel));
+		section.add(Box.createRigidArea(new Dimension(0, 8)));
 
 		JPanel grid = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
 		grid.setOpaque(false);
@@ -4293,11 +4232,7 @@ public class BossTrackerPanel extends PluginPanel
 			itemLabel.setToolTipText(buildLootTooltip(itemId, quantity, Math.round(value / quantity), value, showWorthNow));
 			itemManager.getImage(itemId, quantity, quantity > 1).addTo(itemLabel);
 
-			JPanel slot = new JPanel(new BorderLayout());
-			slot.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-			slot.setBorder(new MatteBorder(1, 1, 1, 1, new Color(49, 49, 49)));
-			slot.setPreferredSize(new Dimension(40, 40));
-			slot.add(itemLabel, BorderLayout.CENTER);
+			JPanel slot = new ItemSlot(itemLabel);
 			grid.add(slot);
 		}
 		section.add(grid);
@@ -4322,7 +4257,6 @@ public class BossTrackerPanel extends PluginPanel
 		};
 		section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
 		section.setOpaque(false);
-		section.setBorder(new CompoundBorder(new MatteBorder(1, 0, 0, 0, new Color(49, 49, 49)), new EmptyBorder(8, 0, 0, 0)));
 		// Set explicitly: left unset, a BoxLayout panel takes its alignment from its children,
 		// which are all left-aligned below. The detail panel would then line this section's left
 		// edge up with its centre-aligned siblings' centres, starting it halfway across the row.
@@ -4330,7 +4264,7 @@ public class BossTrackerPanel extends PluginPanel
 
 		// Within the section, BoxLayout positions each child by its own alignment, and JLabel
 		// defaults to centre, so every child is set left explicitly.
-		JLabel header = new JLabel(htmlLabel("Trips: ", String.valueOf(trips.size())));
+		JPanel header = PanelStyle.sectionHeader("Trips · " + trips.size(), null);
 		header.setAlignmentX(Component.LEFT_ALIGNMENT);
 		section.add(header);
 
@@ -4397,18 +4331,9 @@ public class BossTrackerPanel extends PluginPanel
 		}
 	}
 
-	private static String htmlLabel(String key, String value)
+	/** A muted name followed by its white value on the same line, as one label. */
+	private static String inlineLabel(String key, String value)
 	{
 		return String.format(HTML_LABEL_TEMPLATE, ColorUtil.toHexColor(ColorScheme.LIGHT_GRAY_COLOR), key, value);
-	}
-
-	private static String htmlLabelStacked(String key, String value)
-	{
-		return htmlLabelStacked(key, value, "center");
-	}
-
-	private static String htmlLabelStacked(String key, String value, String align)
-	{
-		return String.format(HTML_LABEL_STACKED_TEMPLATE, ColorUtil.toHexColor(ColorScheme.LIGHT_GRAY_COLOR), align, key, value);
 	}
 }
