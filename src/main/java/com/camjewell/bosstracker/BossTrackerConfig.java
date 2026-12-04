@@ -404,7 +404,7 @@ public interface BossTrackerConfig extends Config
 		position = 0,
 		keyName = "highlightHistoryByValue",
 		name = "Color By Value",
-		description = "Colors each past session's row by the total GP value of the loot it recorded",
+		description = "Colors each past session's row by the total GP value of the loot it recorded, and outlines items in loot grids by the value of their stack",
 		section = historySection
 	)
 	default boolean highlightHistoryByValue()
@@ -416,7 +416,7 @@ public interface BossTrackerConfig extends Config
 		position = 1,
 		keyName = "historyTier1Value",
 		name = "Tier 1 Value",
-		description = "A session worth at least this much GP uses the tier 1 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
+		description = "A session or item stack worth at least this much GP uses the tier 1 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
 		section = historySection
 	)
 	default String historyTier1Value()
@@ -441,7 +441,7 @@ public interface BossTrackerConfig extends Config
 		position = 3,
 		keyName = "historyTier2Value",
 		name = "Tier 2 Value",
-		description = "A session worth at least this much GP uses the tier 2 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
+		description = "A session or item stack worth at least this much GP uses the tier 2 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
 		section = historySection
 	)
 	default String historyTier2Value()
@@ -466,7 +466,7 @@ public interface BossTrackerConfig extends Config
 		position = 5,
 		keyName = "historyTier3Value",
 		name = "Tier 3 Value",
-		description = "A session worth at least this much GP uses the tier 3 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
+		description = "A session or item stack worth at least this much GP uses the tier 3 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
 		section = historySection
 	)
 	default String historyTier3Value()
@@ -491,7 +491,7 @@ public interface BossTrackerConfig extends Config
 		position = 7,
 		keyName = "historyTier4Value",
 		name = "Tier 4 Value",
-		description = "A session worth at least this much GP uses the tier 4 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
+		description = "A session or item stack worth at least this much GP uses the tier 4 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
 		section = historySection
 	)
 	default String historyTier4Value()
@@ -516,7 +516,7 @@ public interface BossTrackerConfig extends Config
 		position = 9,
 		keyName = "historyTier5Value",
 		name = "Tier 5 Value",
-		description = "A session worth at least this much GP uses the tier 5 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
+		description = "A session or item stack worth at least this much GP uses the tier 5 color. Accepts 3m, 1.5m, 3,000,000 or 3000000",
 		section = historySection
 	)
 	default String historyTier5Value()

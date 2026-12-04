@@ -233,6 +233,8 @@ public class BossTrackerPanel extends PluginPanel
 	private boolean lastRenderedLootAllTime;
 	private boolean lastRenderedLootShowIgnored;
 	private boolean lastRenderedLootByKill;
+	/** The value tiers the slots were outlined with, so changing them redraws the grids. */
+	private int lastRenderedLootHighlight;
 	private Boss lastRenderedLootBoss;
 
 	private final TabButton sessionTabButton = new TabButton("Session");
@@ -1424,12 +1426,14 @@ public class BossTrackerPanel extends PluginPanel
 		lootByKillButton.setVisible(!allTime);
 		boolean byKill = !allTime && lootByKillButton.isSelected();
 		int version = lootTracker.getVersion();
+		int highlight = historyHighlightSignature();
 		if (version == lastRenderedLootVersion && allTime == lastRenderedLootAllTime
 			&& showIgnored == lastRenderedLootShowIgnored && byKill == lastRenderedLootByKill
-			&& display.getBoss() == lastRenderedLootBoss)
+			&& highlight == lastRenderedLootHighlight && display.getBoss() == lastRenderedLootBoss)
 		{
 			return;
 		}
+		lastRenderedLootHighlight = highlight;
 		lastRenderedLootVersion = version;
 		lastRenderedLootAllTime = allTime;
 		lastRenderedLootShowIgnored = showIgnored;
@@ -1676,7 +1680,7 @@ public class BossTrackerPanel extends PluginPanel
 			}
 			itemLabel.setComponentPopupMenu(popupMenu);
 
-			JPanel slot = new ItemSlot(itemLabel);
+			JPanel slot = itemSlot(itemLabel, ignored ? 0 : valueByItem.get(itemId));
 			grid.add(slot);
 		}
 
@@ -2396,7 +2400,7 @@ public class BossTrackerPanel extends PluginPanel
 				menu.add(remove);
 				itemLabel.setComponentPopupMenu(menu);
 
-				JPanel slot = new ItemSlot(itemLabel);
+				JPanel slot = itemSlot(itemLabel, unique.getPrice());
 				grid.add(slot);
 			}
 			section.add(grid, BorderLayout.CENTER);
@@ -2489,7 +2493,7 @@ public class BossTrackerPanel extends PluginPanel
 				addCentredIcon(itemManager.getImage(first.getItemId()), itemLabel);
 			}
 
-			JPanel slot = new ItemSlot(itemLabel);
+			JPanel slot = itemSlot(itemLabel, value);
 			grid.add(slot);
 		}
 		section.add(grid, BorderLayout.CENTER);
@@ -3030,7 +3034,7 @@ public class BossTrackerPanel extends PluginPanel
 				itemLabel.setToolTipText(tooltip);
 				itemManager.getImage(item.getKey(), item.getValue(), item.getValue() > 1).addTo(itemLabel);
 
-				JPanel slot = new ItemSlot(itemLabel);
+				JPanel slot = itemSlot(itemLabel, value);
 				lootGrid.add(slot);
 			}
 			detailPanel.add(lootGrid);
@@ -3465,6 +3469,21 @@ public class BossTrackerPanel extends PluginPanel
 		return tier == 0 ? Long.MIN_VALUE : GpValue.parse(historyTierValue(tier));
 	}
 
+	/**
+	 * An item's slot, outlined in the colour of the value tier its stack reaches (the same tiers
+	 * and Color By Value setting as History's rows).
+	 */
+	private ItemSlot itemSlot(JLabel itemLabel, double stackValue)
+	{
+		ItemSlot slot = new ItemSlot(itemLabel);
+		int tier = historyTierMet(stackValue);
+		if (tier > 0)
+		{
+			slot.setTierColor(historyTierColor(tier));
+		}
+		return slot;
+	}
+
 	private String historyTierValue(int tier)
 	{
 		switch (tier)
@@ -3876,7 +3895,7 @@ public class BossTrackerPanel extends PluginPanel
 				itemLabel.setToolTipText(buildLootTooltip(itemId, quantity, loot.averagePrice(itemId), loot.getValues().get(itemId)));
 				itemManager.getImage(itemId, quantity, quantity > 1).addTo(itemLabel);
 
-				JPanel slot = new ItemSlot(itemLabel);
+				JPanel slot = itemSlot(itemLabel, loot.getValues().get(itemId));
 				lootGrid.add(slot);
 			}
 			detailPanel.add(lootGrid);
@@ -4236,7 +4255,7 @@ public class BossTrackerPanel extends PluginPanel
 					itemLabel.setComponentPopupMenu(menu);
 				}
 
-				JPanel slot = new ItemSlot(itemLabel);
+				JPanel slot = itemSlot(itemLabel, valueByItem.get(itemId));
 				lootGrid.add(slot);
 			}
 			lootSection.add(lootGrid);
@@ -4392,7 +4411,7 @@ public class BossTrackerPanel extends PluginPanel
 			itemLabel.setToolTipText(buildLootTooltip(itemId, quantity, Math.round(value / quantity), value, showWorthNow));
 			itemManager.getImage(itemId, quantity, quantity > 1).addTo(itemLabel);
 
-			JPanel slot = new ItemSlot(itemLabel);
+			JPanel slot = itemSlot(itemLabel, value);
 			grid.add(slot);
 		}
 		section.add(grid);
