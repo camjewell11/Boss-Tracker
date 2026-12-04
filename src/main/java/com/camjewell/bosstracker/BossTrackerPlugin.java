@@ -415,13 +415,22 @@ public class BossTrackerPlugin extends Plugin
 		}
 	}
 
+	/** Resumes a paused session or, with none running, picks the last ended one back up, like the panel's button. */
 	private void resumeCommand(ChatMessage chatMessage, String message)
 	{
-		if (isOwnCommand(chatMessage))
+		if (!isOwnCommand(chatMessage))
+		{
+			return;
+		}
+		if (sessionManager.getSession() != null)
 		{
 			sessionManager.resume();
-			syncUi();
 		}
+		else
+		{
+			sessionManager.resumeLastSession();
+		}
+		syncUi();
 	}
 
 	/**
