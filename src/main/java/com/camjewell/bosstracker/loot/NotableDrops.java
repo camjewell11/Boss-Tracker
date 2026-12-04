@@ -42,7 +42,9 @@ public final class NotableDrops
 		ItemID.TFA_MOTE_WATER,                  // Fragment of deep water (Fractured Archive)
 		ItemID.TFA_MOTE_EARTH,                  // Fragment of living earth (Fractured Archive)
 		ItemID.TFA_MOTE_FIRE,                   // Fragment of burning fire (Fractured Archive)
-		ItemID.BOTTOMLESS_COMPOST_BUCKET));     // Bottomless compost bucket (Hespori)
+		ItemID.BOTTOMLESS_COMPOST_BUCKET,       // Bottomless compost bucket (Hespori)
+		ItemID.PRIF_TOOL_SEED,                  // Crystal tool seed (Zalcano)
+		ItemID.ZALCANO_PICKAXE_KIT));           // Zalcano shard (Zalcano)
 
 	private NotableDrops()
 	{

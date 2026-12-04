@@ -92,6 +92,8 @@ public enum Boss
 	SPINDEL("Spindel", ItemID.VENENATIS_PET_LEGACY, 250, "Your Spindel kill count is:"),
 	SCURRIUS("Scurrius", ItemID.SCURRIUSPET, 250, "Your Scurrius kill count is:"),
 	HESPORI("Hespori", ItemID.HESPORI_SEED, 220, "Your Hespori kill count is:"),
+	// Damaged only by thrown tephra, with mining, refining and imbuing between throws.
+	ZALCANO("Zalcano", ItemID.ZALCANOPET, 250, "Your Zalcano kill count is:"),
 	BARROWS("Barrows", ItemID.BARROWS_VERAC_HEAD, 1500, "Your Barrows chest count is:", TimingFamily.BARROWS,
 		Arrays.asList("Barrows", "Verac the Defiled", "Torag the Corrupted", "Karil the Tainted",
 			"Guthan the Infested", "Dharok the Wretched", "Ahrim the Blighted")),
