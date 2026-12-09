@@ -451,7 +451,7 @@ public class LootTracker
 				uniqueKillCounts.onUnique(sessionBoss, stack.getId(), now);
 			}
 		}
-		sessionKills.onBossLoot(sessionBoss, bossItems, client.getTickCount(), now);
+		sessionKills.onBossLoot(sessionBoss, bossItems, bonusItems, client.getTickCount(), now);
 		if (!bonusItems.isEmpty())
 		{
 			recordPerfectBonus(sessionBoss, bonusItems);

@@ -1499,14 +1499,14 @@ public class BossTrackerPanel extends PluginPanel
 			kill.getItems().forEach((itemId, quantity) -> unlisted.merge(itemId, -quantity, Integer::sum));
 			String title = kill.getKillCount() > 0 ? "KC " + String.format("%,d", kill.getKillCount()) : "Kill";
 			lootKillsPanel.add(buildKillCard(title, KILL_TIME_FORMAT.format(kill.getTime()), null,
-				kill.getItems(), showIgnored, splitSession));
+				kill.getItems(), kill.getPerfectBonus(), showIgnored, splitSession));
 		}
 		unlisted.values().removeIf(quantity -> quantity <= 0);
 		if (!unlisted.isEmpty())
 		{
 			lootKillsPanel.add(buildKillCard("Earlier Loot", null,
 				"This session's loot from kills not listed above: those from before it was resumed, and any past the latest "
-					+ MAX_KILL_CARDS, unlisted, showIgnored, splitSession));
+					+ MAX_KILL_CARDS, unlisted, Collections.emptyMap(), showIgnored, splitSession));
 		}
 		if (lootKillsPanel.getComponentCount() == 0)
 		{
@@ -1524,32 +1524,19 @@ public class BossTrackerPanel extends PluginPanel
 	/**
 	 * @param when shown muted after the title, or null
 	 * @param tooltip the title's hover text, or null
+	 * @param perfectBonus a perfect kill's extra drops, shown in their own grid under the kill's
+	 * own and left out of its value, as the Perfect Kill Bonus section keeps them; empty otherwise
 	 */
 	private JComponent buildKillCard(String title, String when, String tooltip, Map<Integer, Integer> items,
-		boolean showIgnored, BossSession splitSession)
+		Map<Integer, Integer> perfectBonus, boolean showIgnored, BossSession splitSession)
 	{
 		Card card = new Card(new BorderLayout(0, 6), new Insets(6, 6, 6, 6), PanelStyle.CARD_GAP);
-
-		double value = 0;
-		for (Map.Entry<Integer, Integer> item : items.entrySet())
-		{
-			value += (double) priceCache.getPrice(item.getKey()) * item.getValue();
-		}
 
 		JLabel titleLabel = new JLabel(when == null ? title
 			: "<html>" + title + " <font color='" + PanelStyle.hex(PanelStyle.SUBTLE) + "'>" + when + "</font></html>");
 		titleLabel.setForeground(PanelStyle.TEXT);
 		titleLabel.setToolTipText(tooltip);
-		JLabel valueLabel = new JLabel(GpFormat.compact(value));
-		valueLabel.setForeground(PanelStyle.MUTED);
-		valueLabel.setToolTipText(GpFormat.exact(value) + " gp");
-
-		JPanel header = new JPanel(new BorderLayout(6, 0));
-		header.setOpaque(false);
-		header.setBorder(new EmptyBorder(0, 2, 0, 2));
-		header.add(titleLabel, BorderLayout.WEST);
-		header.add(valueLabel, BorderLayout.EAST);
-		card.add(header, BorderLayout.NORTH);
+		card.add(killCardRow(titleLabel, lootValue(items), ""), BorderLayout.NORTH);
 
 		JPanel grid = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
 		grid.setOpaque(false);
@@ -1559,7 +1546,49 @@ public class BossTrackerPanel extends PluginPanel
 		{
 			card.add(grid, BorderLayout.CENTER);
 		}
+
+		JPanel bonusGrid = new JPanel(new GridLayout(0, LOOT_GRID_COLUMNS, 2, 2));
+		bonusGrid.setOpaque(false);
+		populateLootGrid(bonusGrid, perfectBonus, showIgnored, null);
+		if (bonusGrid.getComponentCount() > 0)
+		{
+			JLabel bonusLabel = new JLabel("Perfect Kill Bonus");
+			bonusLabel.setFont(FontManager.getRunescapeSmallFont());
+			bonusLabel.setForeground(PanelStyle.MUTED);
+			bonusLabel.setToolTipText("The extra drops this kill gave for being perfect");
+
+			JPanel bonus = new JPanel(new BorderLayout(0, 4));
+			bonus.setOpaque(false);
+			bonus.add(killCardRow(bonusLabel, lootValue(perfectBonus), "+"), BorderLayout.NORTH);
+			bonus.add(bonusGrid, BorderLayout.CENTER);
+			card.add(bonus, BorderLayout.SOUTH);
+		}
 		return card;
+	}
+
+	/** A kill card's label with a value on the right, its exact amount on hover. */
+	private static JPanel killCardRow(JLabel label, double value, String prefix)
+	{
+		JLabel valueLabel = new JLabel(prefix + GpFormat.compact(value));
+		valueLabel.setForeground(PanelStyle.MUTED);
+		valueLabel.setToolTipText(prefix + GpFormat.exact(value) + " gp");
+
+		JPanel row = new JPanel(new BorderLayout(6, 0));
+		row.setOpaque(false);
+		row.setBorder(new EmptyBorder(0, 2, 0, 2));
+		row.add(label, BorderLayout.WEST);
+		row.add(valueLabel, BorderLayout.EAST);
+		return row;
+	}
+
+	private double lootValue(Map<Integer, Integer> items)
+	{
+		double value = 0;
+		for (Map.Entry<Integer, Integer> item : items.entrySet())
+		{
+			value += (double) priceCache.getPrice(item.getKey()) * item.getValue();
+		}
+		return value;
 	}
 
 	/**
