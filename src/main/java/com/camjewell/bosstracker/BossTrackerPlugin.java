@@ -261,6 +261,11 @@ public class BossTrackerPlugin extends Plugin
 			sessionManager.onWorldHopOrLogin();
 		}
 
+		if (event.getGameState() == GameState.LOGGED_IN)
+		{
+			sessionManager.recoverUnfinishedSession();
+		}
+
 		if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			sessionManager.pause();

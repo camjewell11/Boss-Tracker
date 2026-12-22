@@ -9,6 +9,7 @@ import com.camjewell.bosstracker.history.SessionHistoryManager;
 import com.camjewell.bosstracker.loot.LootTracker;
 import com.camjewell.bosstracker.persistence.BossStats;
 import com.camjewell.bosstracker.persistence.BossStatsStore;
+import com.camjewell.bosstracker.persistence.LiveSessionStore;
 import com.camjewell.bosstracker.persistence.SessionHistoryEntry;
 import com.camjewell.bosstracker.persistence.SessionHistoryStore;
 import com.camjewell.bosstracker.persistence.Trip;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Objects;
 import java.util.concurrent.Executor;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -69,6 +71,9 @@ public class SessionManager
 
 	@Inject
 	private SessionHistoryStore historyStore;
+
+	@Inject
+	private LiveSessionStore liveSessionStore;
 
 	@Inject
 	private BossAreaTracker areaTracker;
@@ -138,6 +143,11 @@ public class SessionManager
 	private int archiveRunOwnDeaths;
 
 	private Executor asyncExecutor;
+
+	/** What the running session looked like when it was last saved, so a tick only saves a change. */
+	private int checkpointSignature;
+	/** The account whose cut-off session has been looked for since the client started. */
+	private long recoveryCheckedFor = -1;
 
 	/**
 	 * Must be called once by the plugin during startUp() with an executor that runs off the
@@ -371,6 +381,7 @@ public class SessionManager
 				maybeAnnounceOnChange(session);
 				persistSession(session);
 				persistHistory(session);
+				clearCheckpoint();
 			}
 			session = new BossSession(boss);
 			lootTracker.startNewSession(boss);
@@ -638,6 +649,8 @@ public class SessionManager
 				checkSessionTimeout();
 			}
 		}
+
+		checkpointIfChanged();
 	}
 
 	/**
@@ -869,6 +882,7 @@ public class SessionManager
 			maybeAnnounceOnChange(session);
 			persistSession(session);
 			persistHistory(session);
+			clearCheckpoint();
 			lastRaidPresence = null;
 			lastCompletedSession = session;
 			session = null;
@@ -895,6 +909,8 @@ public class SessionManager
 			long accountHash = client.getAccountHash();
 			writeSessionStats(accountHash, endedSession, computeFinalSessionSeconds(endedSession));
 			writeHistoryEntry(accountHash, endedSession);
+			liveSessionStore.invalidate();
+			liveSessionStore.delete(accountHash);
 			lastCompletedSession = endedSession;
 			session = null;
 			familyClock.clearAll();
@@ -902,6 +918,97 @@ public class SessionManager
 			currentAttackedBoss = null;
 			currentAttackedNpcName = null;
 		}
+	}
+
+	/**
+	 * Puts a session the client was killed in the middle of (a crash, or the machine restarting)
+	 * into History, as it was at its last save, so Resume Session can pick it back up. Called on
+	 * every login; it looks once per account, as only a client that's just started can find one.
+	 */
+	public void recoverUnfinishedSession()
+	{
+		long accountHash = client.getAccountHash();
+		// A session running here is this client's own, and its saved copy is current.
+		if (asyncExecutor == null || session != null || accountHash == -1 || accountHash == recoveryCheckedFor)
+		{
+			return;
+		}
+		recoveryCheckedFor = accountHash;
+		asyncExecutor.execute(() ->
+		{
+			SessionHistoryEntry entry = liveSessionStore.take(accountHash);
+			if (entry == null)
+			{
+				return;
+			}
+			Boss boss = Boss.byName(entry.getBossName());
+			if (boss == null || entry.getKillsThisSession() == 0 || isNewestInHistory(accountHash, entry))
+			{
+				return;
+			}
+			historyStore.save(accountHash, entry);
+			// What ending it would have added to the boss's total, and resuming it takes back off.
+			BossStats stats = statsStore.load(accountHash, boss);
+			stats.setTotalTimeActualSeconds(stats.getTotalTimeActualSeconds() + entry.getSessionDurationSeconds());
+			statsStore.save(accountHash, boss, stats);
+
+			log.debug("Recovered a cut-off {} session with {} kills", boss, entry.getKillsThisSession());
+			queueGameMessage("Your last " + boss.getBossName() + " session was cut off, so it's been saved to History."
+				+ " Resume Session picks it back up.");
+			clientThread.invoke(historyManager::reload);
+		});
+	}
+
+	/**
+	 * Whether this session already reached History: it ended, and the client was killed after
+	 * saving it but before deleting its running copy.
+	 */
+	private boolean isNewestInHistory(long accountHash, SessionHistoryEntry entry)
+	{
+		SessionHistoryEntry newest = historyStore.loadNewest(accountHash);
+		return newest != null && newest.getBossName().equals(entry.getBossName())
+			&& newest.getKillsThisSession() == entry.getKillsThisSession()
+			&& newest.getSessionDurationSeconds() == entry.getSessionDurationSeconds();
+	}
+
+	/**
+	 * Saves a copy of the running session whenever it has changed (a kill, loot, a trip ending,
+	 * notes or splits), so a killed client loses at most what came after. That's a small file
+	 * once or twice a kill, written off the client thread.
+	 */
+	private void checkpointIfChanged()
+	{
+		if (asyncExecutor == null || session == null || session.getKillsThisSession() == 0)
+		{
+			return;
+		}
+		int signature = Objects.hash(System.identityHashCode(session), session.getKillsThisSession(),
+			lootTracker.getVersion(), session.getTrips().size(), session.getOpenTrip() == null, session.getNotes(),
+			System.identityHashCode(session.getUniqueSplits()), System.identityHashCode(session.getTeammateUniques()),
+			session.isPetObtained());
+		if (signature == checkpointSignature)
+		{
+			return;
+		}
+		checkpointSignature = signature;
+
+		long accountHash = client.getAccountHash();
+		long generation = liveSessionStore.generation();
+		// Serialised here: the open trip's loot is added to on this thread.
+		String json = liveSessionStore.toJson(buildHistoryEntry(session));
+		asyncExecutor.execute(() -> liveSessionStore.save(accountHash, json, generation));
+	}
+
+	/** The session has ended and gone to History, so its saved copy goes. */
+	private void clearCheckpoint()
+	{
+		liveSessionStore.invalidate();
+		if (asyncExecutor == null)
+		{
+			return;
+		}
+		long accountHash = client.getAccountHash();
+		asyncExecutor.execute(() -> liveSessionStore.delete(accountHash));
 	}
 
 	/**
