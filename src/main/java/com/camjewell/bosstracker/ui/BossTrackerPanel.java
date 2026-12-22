@@ -714,7 +714,7 @@ public class BossTrackerPanel extends PluginPanel
 	/**
 	 * The goal card: a Goal heading, the boss's icon beside kills per hour, time to goal and kills
 	 * done and left, then the progress bar and the loot and item goals. Right-click anywhere on it
-	 * to set or reset the goal.
+	 * to set or reset the goal; click the heading to collapse it.
 	 */
 	private JPanel buildBossGoalsPanel()
 	{
@@ -772,7 +772,19 @@ public class BossTrackerPanel extends PluginPanel
 		southPanel.add(goalLootLabel);
 		southPanel.add(goalItemsPanel);
 
-		goalsPanel.add(PanelStyle.sectionHeader("Goal", hint), BorderLayout.NORTH);
+		// The heading collapses the card down to itself, goal set or not
+		JToggleButton collapseButton = createHeadingToggle("Goal");
+		collapseButton.setToolTipText("Collapse or expand the goal");
+		collapseButton.addActionListener(e ->
+		{
+			boolean collapsed = collapseButton.isSelected();
+			statsRow.setVisible(!collapsed);
+			southPanel.setVisible(!collapsed);
+			sessionViewPanel.revalidate();
+			sessionViewPanel.repaint();
+		});
+
+		goalsPanel.add(PanelStyle.sectionHeader(collapseButton, hint), BorderLayout.NORTH);
 		goalsPanel.add(statsRow, BorderLayout.CENTER);
 		goalsPanel.add(southPanel, BorderLayout.SOUTH);
 		PanelStyle.inheritPopupMenu(goalsPanel);
